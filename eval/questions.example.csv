@@ -1,0 +1,7 @@
+id,question,course,gold_doc,gold_pages,answer_key,answerable,difficulty,split
+q001,What is the formula for the least squares slope estimate?,SAMPLE,sample_notes,1,b1_hat = Sxy / Sxx,yes,verbatim,dev
+q002,How many degrees of freedom does the t test for the slope have?,SAMPLE,sample_notes,2,n - 2,yes,verbatim,dev
+q003,What does a funnel shape in the residual plot mean and how can I fix it?,SAMPLE,sample_notes,3,Non-constant variance; try a log transformation of Y,yes,paraphrase,dev
+q004,How do I build a confidence interval for the slope?,SAMPLE,sample_notes,2,b1_hat +/- t(0.975 n-2) se(b1_hat),yes,paraphrase,test
+q005,What proportion of variation is explained by the model?,SAMPLE,sample_notes,3,R^2 = SSR / SST,yes,paraphrase,test
+q006,How does logistic regression model a binary outcome?,SAMPLE,,,,no,,dev

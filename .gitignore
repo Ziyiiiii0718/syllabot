@@ -1,0 +1,37 @@
+# Course materials and indexes stay local (copyright + privacy). See data/README.md.
+data/*
+!data/README.md
+eval/questions.csv
+eval/results/
+
+# Secrets
+.env
+.env.*
+!.env.example
+!.env.local.example
+frontend/.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Models / training outputs (stage 2)
+models/
+*.safetensors
+*.pt
+wandb/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

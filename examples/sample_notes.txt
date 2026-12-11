@@ -1,0 +1,28 @@
+=== page 1 ===
+Sample notes: simple linear regression
+
+These short notes are written for this repo so the pipeline can be tested without any
+real course files. They are not from any course.
+
+The simple linear regression model is Y = b0 + b1 X + e, where b0 is the intercept,
+b1 is the slope, and the errors e are independent with mean 0 and constant variance sigma^2.
+
+The least squares estimates minimise the residual sum of squares, SSE = sum (y_i - yhat_i)^2.
+The slope estimate is b1_hat = Sxy / Sxx and the intercept estimate is b0_hat = ybar - b1_hat xbar.
+
+=== page 2 ===
+Inference for the slope
+
+To test H0: b1 = 0 we use t = b1_hat / se(b1_hat), which has a t distribution with n - 2
+degrees of freedom under H0. A small p-value means X is a useful linear predictor of Y.
+
+A 95% confidence interval for the slope is b1_hat +/- t(0.975, n-2) * se(b1_hat).
+
+=== page 3 ===
+Checking the model
+
+R^2 = SSR / SST is the proportion of the variation in Y explained by the regression.
+
+Residual plots are used to check the assumptions. A funnel shape in the residuals versus
+fitted values plot suggests non-constant variance; a common fix is a log transformation of Y.
+A normal Q-Q plot of the residuals checks the normality assumption.

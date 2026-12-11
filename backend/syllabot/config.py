@@ -1,0 +1,64 @@
+"""Settings, read from environment variables (and a local .env file if present)."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv()
+except ImportError:  # python-dotenv is optional
+    pass
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+@dataclass
+class Settings:
+    # Where raw course files live (gitignored) and where the local index is saved.
+    data_dir: Path = REPO_ROOT / "data"
+    index_dir: Path = REPO_ROOT / "data" / "index"
+
+    # "hashing" works offline with no downloads (good for tests and a first run).
+    # "sbert" uses a real sentence-transformers model, see EMBEDDING_MODEL.
+    embedder: str = "hashing"
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+
+    # "local" = numpy index saved to data/index. "pgvector" = Supabase (stage 1, TODO).
+    vector_store: str = "local"
+
+    # "claude" calls the Anthropic API. "extractive" needs no key: it returns the top
+    # chunks as the answer, so the whole pipeline can be tested without spending money.
+    generator: str = "extractive"
+    llm_model: str = "claude-opus-5-5"
+
+    # Chunking
+    chunk_size: int = 800        # characters
+    chunk_overlap: int = 100
+
+    # Retrieval + abstention gate 1 (tune this on the eval set!)
+    top_k: int = 5
+    min_score: float = 0.15
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        s = cls()
+        env = os.environ
+        if "SYLLABOT_DATA_DIR" in env:
+            s.data_dir = Path(env["SYLLABOT_DATA_DIR"])
+            s.index_dir = s.data_dir / "index"
+        if "SYLLABOT_INDEX_DIR" in env:
+            s.index_dir = Path(env["SYLLABOT_INDEX_DIR"])
+        s.embedder = env.get("SYLLABOT_EMBEDDER", s.embedder)
+        s.embedding_model = env.get("SYLLABOT_EMBEDDING_MODEL", s.embedding_model)
+        s.vector_store = env.get("SYLLABOT_VECTOR_STORE", s.vector_store)
+        s.generator = env.get("SYLLABOT_GENERATOR", s.generator)
+        s.llm_model = env.get("SYLLABOT_LLM_MODEL", s.llm_model)
+        s.chunk_size = int(env.get("SYLLABOT_CHUNK_SIZE", s.chunk_size))
+        s.chunk_overlap = int(env.get("SYLLABOT_CHUNK_OVERLAP", s.chunk_overlap))
+        s.top_k = int(env.get("SYLLABOT_TOP_K", s.top_k))
+        s.min_score = float(env.get("SYLLABOT_MIN_SCORE", s.min_score))
+        return s

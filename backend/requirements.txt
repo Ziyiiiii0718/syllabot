@@ -1,0 +1,9 @@
+# Core: enough to ingest, search, answer and run the API. No GPU or model download needed.
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+pydantic>=2.6
+pymupdf>=1.24
+numpy>=1.26
+anthropic>=1.0
+python-dotenv>=1.0
