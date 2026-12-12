@@ -8,6 +8,9 @@ and a fine-tuned embedding model that beats the baseline with confidence interva
 
 > Status: early scaffold. The pipeline runs end to end on a sample file; see the roadmap below.
 
+A detailed step-by-step walkthrough of how the project was built (in Chinese, with an English
+interview Q&A and a glossary) is in [docs/WALKTHROUGH_zh.md](docs/WALKTHROUGH_zh.md).
+
 ## How it works
 
 ```
