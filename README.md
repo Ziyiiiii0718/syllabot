@@ -12,7 +12,7 @@ and a fine-tuned embedding model that beats the baseline with confidence interva
 
 ```
  PDF / notes ──> parse by page ──> chunk ──> embed ──> vector store
-                 (doc_id, page)                         (local numpy -> Supabase pgvector)
+                 (doc_id, page)                         (local numpy or Supabase pgvector)
                                                               │
  question ──> embed ──> top-k chunks ──> gate 1: best score < threshold? ──> "not in the materials"
                                               │ no
@@ -29,7 +29,7 @@ and a fine-tuned embedding model that beats the baseline with confidence interva
 |---|---|
 | Parsing | PyMuPDF (one record per page; pages with no text layer are flagged for OCR) |
 | Embeddings | sentence-transformers, baseline `BAAI/bge-small-en-v1.5`; an offline hashing embedder for tests |
-| Vector store | local numpy index now, Supabase pgvector next (`supabase/schema.sql`) |
+| Vector store | local numpy index (default) or Supabase pgvector (`SYLLABOT_VECTOR_STORE=pgvector`) |
 | Generation | Claude API (`claude-opus-5-5`), or a free extractive mode for testing |
 | Backend | FastAPI (`/ask`, `/upload`, `/health`) |
 | Frontend | Next.js + TypeScript |
@@ -66,7 +66,45 @@ python -m syllabot ask "..."
 
 Real embeddings: `pip install -r backend/requirements-ml.txt`, then `SYLLABOT_EMBEDDER=sbert` and re-run ingest.
 
-Web app:
+### Supabase (pgvector)
+
+The local index is fine for one course on one laptop. Use Supabase when the web app should
+read the same index from anywhere. One database holds several embedding models side by side
+(rows are keyed by `embedder`), so the baseline and a fine-tuned model can be compared on the
+same data.
+
+1. Create a free project at supabase.com. In **Connect**, copy the **Session pooler**
+   connection string (it works on IPv4 networks; the direct one is IPv6-only).
+2. Install the driver and point Syllabot at the database:
+
+   ```bash
+   pip install -r backend/requirements-pg.txt
+   # in .env
+   SYLLABOT_VECTOR_STORE=pgvector
+   SUPABASE_DB_URL=postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+   ```
+
+3. Create the tables, then ingest and ask as usual:
+
+   ```bash
+   python -m syllabot init-db               # runs supabase/schema.sql, safe to re-run
+   python -m syllabot ingest                # chunks go to Supabase instead of data/index
+   python -m syllabot ask "..."
+   ```
+
+Re-ingesting a document replaces its old chunks for that embedder; other documents and other
+embedders are left alone. `eval/eval.py --index-from` always builds a throwaway local index, so
+experiments never write to Supabase.
+
+To run the pgvector tests against a real database (they are skipped otherwise), use a scratch
+database, not the one with your index:
+
+```bash
+SYLLABOT_TEST_DB_URL=postgresql://... pytest tests/test_pgvector.py
+```
+
+### Web app
+
 
 ```bash
 cd backend && uvicorn syllabot.api:app --reload --port 8000
@@ -82,7 +120,7 @@ backend/
     ingest/chunking.py   pages -> chunks that never cross a page
     embeddings.py        hashing (offline) and sentence-transformers embedders
     store/local.py       numpy vector store saved to data/index
-    store/pgvector.py    Supabase store (TODO)
+    store/pgvector.py    Supabase / pgvector store (same interface)
     generation.py        prompt, Claude call, [S#] citation parsing
     pipeline.py          ingest + QAEngine with the two abstention gates
     evaluation.py        eval-set loader and metrics
@@ -91,7 +129,7 @@ backend/
   tests/
 frontend/                Next.js app (upload + ask + sources)
 eval/                    eval.py, question template, how to label
-supabase/schema.sql      tables for pgvector
+supabase/schema.sql      tables for pgvector (`python -m syllabot init-db` runs it)
 data/                    your course files and the index (gitignored)
 examples/                a tiny sample file written for this repo
 ```
@@ -100,7 +138,8 @@ examples/                a tiny sample file written for this repo
 
 - [x] Scaffold: parsing by page, chunking, local index, citations, two abstention gates, eval metrics, API, minimal UI
 - [ ] **Stage 0**: pick course materials, write the first 20 eval questions (~20% unanswerable)
-- [ ] **Stage 1 (MVP)**: real embeddings, Supabase pgvector, Claude answers, click a citation to open the page, LLM-judge answer accuracy, tune the abstention threshold, baseline table in this README
+- [x] Supabase pgvector store, selectable with `SYLLABOT_VECTOR_STORE=pgvector`
+- [ ] **Stage 1 (MVP)**: real embeddings, Claude answers, click a citation to open the page, LLM-judge answer accuracy, tune the abstention threshold, baseline table in this README
 - [ ] OCR / vision transcription for handwritten notes, compared on the eval set
 - [ ] **Stage 2**: synthetic question generation, hard-negative mining, fine-tune the embedder (Colab notebook), BM25 vs baseline vs fine-tuned with bootstrap 95% CIs
 - [ ] **Stage 3+**: hybrid search + reranking, or a calibrated "is this answer supported?" classifier

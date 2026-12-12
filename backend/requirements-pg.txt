@@ -1,0 +1,3 @@
+# Supabase / pgvector store (SYLLABOT_VECTOR_STORE=pgvector). Small, no model downloads.
+-r requirements.txt
+psycopg[binary]>=3.1

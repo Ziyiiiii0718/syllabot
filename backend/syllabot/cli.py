@@ -1,4 +1,4 @@
-"""Command line: `python -m syllabot ingest <folder>` and `python -m syllabot ask "<question>"`."""
+"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"` and `init-db`."""
 
 from __future__ import annotations
 
@@ -17,7 +17,8 @@ def cmd_ingest(args, settings: Settings) -> int:
         print(f"Folder not found: {source}. Put your course files in data/raw/ (see data/README.md).")
         return 1
     report = ingest_dir(source, settings)
-    print(f"Indexed {report.files} files, {report.pages} pages, {report.chunks} chunks -> {settings.index_dir}")
+    target = "Supabase (pgvector)" if settings.vector_store == "pgvector" else settings.index_dir
+    print(f"Indexed {report.files} files, {report.pages} pages, {report.chunks} chunks -> {target}")
     if report.ocr_pages:
         shown = ", ".join(f"{d} p.{p}" for d, p in report.ocr_pages[:10])
         more = f" (+{len(report.ocr_pages) - 10} more)" if len(report.ocr_pages) > 10 else ""
@@ -42,6 +43,17 @@ def cmd_ask(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_init_db(args, settings: Settings) -> int:
+    from syllabot.store.pgvector import init_db
+
+    if not settings.db_url:
+        print("Set SUPABASE_DB_URL in .env first (see .env.example).")
+        return 1
+    init_db(settings.db_url)
+    print("Database ready: vector extension, documents and chunks tables.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="syllabot", description="Syllabot: course Q&A assistant")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -53,9 +65,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ask.add_argument("question")
     p_ask.add_argument("-v", "--verbose", action="store_true", help="show retrieved chunks and scores")
 
+    sub.add_parser("init-db", help="create the pgvector tables in SUPABASE_DB_URL (safe to re-run)")
+
     args = parser.parse_args(argv)
     settings = Settings.from_env()
-    return {"ingest": cmd_ingest, "ask": cmd_ask}[args.command](args, settings)
+    return {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db}[args.command](args, settings)
 
 
 if __name__ == "__main__":
