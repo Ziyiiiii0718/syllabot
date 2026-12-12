@@ -33,7 +33,7 @@ and a fine-tuned embedding model that beats the baseline with confidence interva
 | Generation | Claude API (`claude-opus-5-5`), or a free extractive mode for testing |
 | Backend | FastAPI (`/ask`, `/upload`, `/health`) |
 | Frontend | Next.js + TypeScript |
-| Eval | `eval/eval.py`: recall@k, MRR, abstention, citation precision/recall |
+| Eval | `eval/eval.py`: recall@k, MRR, abstention, citation precision/recall, optional LLM-judge accuracy and faithfulness, bootstrap 95% CIs on every metric |
 | Fine-tuning (stage 2) | PyTorch + sentence-transformers, MultipleNegativesRankingLoss with hard negatives |
 
 ## Quick start
@@ -124,6 +124,8 @@ backend/
     generation.py        prompt, Claude call, [S#] citation parsing
     pipeline.py          ingest + QAEngine with the two abstention gates
     evaluation.py        eval-set loader and metrics
+    judge.py             LLM judge for answer accuracy + faithfulness (off by default)
+    stats.py             bootstrap confidence intervals
     api.py               FastAPI app
     cli.py               python -m syllabot ingest | ask
   tests/
@@ -139,9 +141,10 @@ examples/                a tiny sample file written for this repo
 - [x] Scaffold: parsing by page, chunking, local index, citations, two abstention gates, eval metrics, API, minimal UI
 - [ ] **Stage 0**: pick course materials, write the first 20 eval questions (~20% unanswerable)
 - [x] Supabase pgvector store, selectable with `SYLLABOT_VECTOR_STORE=pgvector`
-- [ ] **Stage 1 (MVP)**: real embeddings, Claude answers, click a citation to open the page, LLM-judge answer accuracy, tune the abstention threshold, baseline table in this README
+- [x] LLM judge for answer accuracy and faithfulness (`--judge claude`, off by default), bootstrap 95% CIs on every eval metric
+- [ ] **Stage 1 (MVP)**: real embeddings, Claude answers, click a citation to open the page, spot-check the LLM judge by hand, tune the abstention threshold, baseline table in this README
 - [ ] OCR / vision transcription for handwritten notes, compared on the eval set
-- [ ] **Stage 2**: synthetic question generation, hard-negative mining, fine-tune the embedder (Colab notebook), BM25 vs baseline vs fine-tuned with bootstrap 95% CIs
+- [ ] **Stage 2**: synthetic question generation, hard-negative mining, fine-tune the embedder (Colab notebook), BM25 vs baseline vs fine-tuned with paired bootstrap CIs on the differences
 - [ ] **Stage 3+**: hybrid search + reranking, or a calibrated "is this answer supported?" classifier
 
 ## Results

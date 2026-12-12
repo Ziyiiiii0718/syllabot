@@ -28,3 +28,49 @@ def test_evaluate_end_to_end(engine):
     assert 0.0 <= res.retrieval["recall@1"] <= res.retrieval["recall@5"] <= 1.0
     assert res.retrieval["recall@5"] == 1.0  # only 3 pages, so top-5 always covers them
     assert len(res.per_question) == 6
+
+
+class StubJudge:
+    """Marks every answer correct except q003, which it can't grade."""
+
+    name = "stub"
+
+    def __init__(self):
+        self.calls = []
+
+    def grade(self, question, answer_key, answer, retrieved):
+        from syllabot.judge import JudgeError, JudgeVerdict
+
+        self.calls.append(question)
+        if "funnel" in question:
+            raise JudgeError("declined")
+        return JudgeVerdict(correctness="correct", faithful=len(self.calls) % 2 == 1)
+
+
+def test_evaluate_reports_bootstrap_cis(engine):
+    res = evaluate(load_eval_set(EXAMPLE), engine)
+    for name in ["recall@1", "recall@5", "mrr", "false_abstain_rate_answerable", "citation_precision"]:
+        lo, hi = res.ci[name]
+        value = res.retrieval.get(name, getattr(res, name, None))
+        assert lo <= value <= hi
+    assert res.answer_accuracy is None and "answer_accuracy" not in res.ci  # judge is off by default
+    assert evaluate(load_eval_set(EXAMPLE), engine, n_bootstrap=0).ci == {}
+
+
+def test_evaluate_with_judge(engine):
+    judge = StubJudge()
+    res = evaluate(load_eval_set(EXAMPLE), engine, judge=judge)
+    # 5 answerable questions, none abstained with the extractive generator; one judge error
+    assert len(judge.calls) == 5
+    assert res.n_judged == 4 and res.n_judge_errors == 1
+    assert res.answer_accuracy == 1.0
+    assert res.faithfulness == 0.5
+    assert "answer_accuracy" in res.ci and "faithfulness" in res.ci
+    row = next(r for r in res.per_question if r["id"] == "q003")
+    assert row["judge_error"] == "declined"
+
+
+def test_judge_not_called_for_retrieval_only(engine):
+    judge = StubJudge()
+    res = evaluate(load_eval_set(EXAMPLE), engine, answer=False, judge=judge)
+    assert judge.calls == [] and res.answer_accuracy is None
