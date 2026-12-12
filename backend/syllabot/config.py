@@ -36,6 +36,11 @@ class Settings:
     generator: str = "extractive"
     llm_model: str = "claude-opus-5-5"
 
+    # LLM judge for eval answer accuracy / faithfulness (eval/eval.py only).
+    # "none" = off (no API calls), "claude" = grade with judge_model. Needs ANTHROPIC_API_KEY.
+    judge: str = "none"
+    judge_model: str = "claude-opus-5-5"
+
     # Chunking
     chunk_size: int = 800        # characters
     chunk_overlap: int = 100
@@ -59,6 +64,8 @@ class Settings:
         s.db_url = env.get("SUPABASE_DB_URL", s.db_url)
         s.generator = env.get("SYLLABOT_GENERATOR", s.generator)
         s.llm_model = env.get("SYLLABOT_LLM_MODEL", s.llm_model)
+        s.judge = env.get("SYLLABOT_JUDGE", s.judge)
+        s.judge_model = env.get("SYLLABOT_JUDGE_MODEL", s.judge_model)
         s.chunk_size = int(env.get("SYLLABOT_CHUNK_SIZE", s.chunk_size))
         s.chunk_overlap = int(env.get("SYLLABOT_CHUNK_OVERLAP", s.chunk_overlap))
         s.top_k = int(env.get("SYLLABOT_TOP_K", s.top_k))

@@ -5,5 +5,5 @@ python-multipart>=0.0.9
 pydantic>=2.6
 pymupdf>=1.24
 numpy>=1.26
-anthropic>=1.0
+anthropic>=2.20
 python-dotenv>=1.0
