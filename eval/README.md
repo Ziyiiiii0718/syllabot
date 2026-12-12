@@ -78,7 +78,7 @@ To plug in a different grader, pass any object with a `name` and a
 
 Every metric is printed with a 95% percentile bootstrap interval: the questions are resampled with
 replacement 2000 times and the metric is recomputed each time. With 30 questions a recall of 0.80
-can easily be anywhere from about 0.65 to 0.93, so report the interval next to the number.
+can easily be anywhere from about 0.63 to 0.93, so report the interval next to the number.
 
 - `--bootstrap N` sets the number of resamples (`0` turns intervals off), `--seed` makes them reproducible
 - Intervals are saved in the results JSON under `result.ci`
