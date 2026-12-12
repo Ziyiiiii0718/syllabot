@@ -1,4 +1,5 @@
--- Supabase / pgvector schema (stage 1). Run in the Supabase SQL editor.
+-- Supabase / pgvector schema. Safe to run more than once.
+-- Either paste it into the Supabase SQL editor, or run `python -m syllabot init-db`.
 create extension if not exists vector;
 
 create table if not exists documents (
@@ -9,18 +10,33 @@ create table if not exists documents (
   created_at  timestamptz default now()
 );
 
--- One row per chunk. `embedder` lets the baseline and fine-tuned models live side by side,
--- which is exactly what the stage-2 comparison needs.
+-- One row per chunk per embedding model. `embedder` lets the baseline and the fine-tuned
+-- model live side by side, which is exactly what the stage-2 comparison needs.
+--
+-- `embedding` has no fixed dimension on purpose: bge-small is 384-d, the offline hashing
+-- embedder is 1024-d, and a later model may differ again. Every query filters on
+-- `embedder` first, so vectors of different sizes are never compared.
 create table if not exists chunks (
-  chunk_id    text not null,
-  embedder    text not null,
-  doc_id      text not null references documents(doc_id) on delete cascade,
-  page        int  not null,
-  content     text not null,
-  embedding   vector(384) not null,  -- bge-small-en-v1.5 is 384-d; change if you switch models
+  chunk_id    text  not null,
+  embedder    text  not null,
+  doc_id      text  not null references documents(doc_id) on delete cascade,
+  page        int   not null,
+  content     text  not null,
+  metadata    jsonb not null default '{}'::jsonb,
+  dim         int   not null,
+  embedding   vector not null,
   primary key (chunk_id, embedder)
 );
 
-create index if not exists chunks_embedding_idx
-  on chunks using hnsw (embedding vector_cosine_ops);
-create index if not exists chunks_doc_idx on chunks (doc_id);
+create index if not exists chunks_doc_idx on chunks (doc_id, embedder);
+create index if not exists chunks_embedder_idx on chunks (embedder);
+
+-- No approximate (HNSW) index: one course is a few thousand chunks, and exact search over
+-- that takes milliseconds and never misses a result. If one model ever has tens of
+-- thousands of chunks, add a partial index for it, for example:
+--
+--   create index chunks_bge_small_hnsw on chunks
+--     using hnsw ((embedding::vector(384)) vector_cosine_ops)
+--     where embedder = 'BAAI/bge-small-en-v1.5';
+--
+-- Postgres only uses it for queries written with the same cast and the same filter.

@@ -9,7 +9,7 @@ from syllabot.config import Settings
 from syllabot.embeddings import Embedder, embed_queries, get_embedder
 from syllabot.generation import ABSTAIN_TOKEN, Generator, get_generator, parse_citations, render_citations
 from syllabot.ingest import chunk_pages, iter_files, load_file
-from syllabot.store import LocalVectorStore
+from syllabot.store import LocalVectorStore, VectorStore, open_store
 from syllabot.types import Answer, Page
 
 
@@ -21,7 +21,7 @@ class IngestReport:
     ocr_pages: list[tuple[str, int]]  # pages skipped because they need OCR
 
 
-def ingest_paths(paths: list[Path], store: LocalVectorStore, embedder: Embedder, settings: Settings) -> IngestReport:
+def ingest_paths(paths: list[Path], store: VectorStore, embedder: Embedder, settings: Settings) -> IngestReport:
     all_pages: list[Page] = []
     for path in paths:
         all_pages.extend(load_file(path))
@@ -37,16 +37,21 @@ def ingest_paths(paths: list[Path], store: LocalVectorStore, embedder: Embedder,
 
 
 def ingest_dir(source_dir: Path, settings: Settings) -> IngestReport:
-    """Index every supported file under source_dir and save the index to settings.index_dir."""
+    """Index every supported file under source_dir into the configured store (local or pgvector)."""
     embedder = get_embedder(settings.embedder, settings.embedding_model)
-    store = LocalVectorStore(embedder_name=embedder.name)
+    if settings.vector_store == "local":
+        # The local index is rebuilt from scratch, so deleted files and old embedders disappear.
+        store: VectorStore = LocalVectorStore(embedder_name=embedder.name)
+    else:
+        # pgvector keeps other documents and other embedders; re-ingested documents are replaced.
+        store = open_store(settings, embedder.name)
     report = ingest_paths(list(iter_files(source_dir)), store, embedder, settings)
     store.save(settings.index_dir)
     return report
 
 
 class QAEngine:
-    def __init__(self, store: LocalVectorStore, embedder: Embedder, generator: Generator, settings: Settings):
+    def __init__(self, store: VectorStore, embedder: Embedder, generator: Generator, settings: Settings):
         if store.embedder_name and store.embedder_name != embedder.name:
             raise ValueError(
                 f"Index was built with {store.embedder_name!r} but the current embedder is "
@@ -60,7 +65,7 @@ class QAEngine:
     @classmethod
     def from_settings(cls, settings: Settings) -> "QAEngine":
         embedder = get_embedder(settings.embedder, settings.embedding_model)
-        store = LocalVectorStore.load(settings.index_dir)
+        store = open_store(settings, embedder.name, create=False)
         return cls(store, embedder, get_generator(settings.generator, settings.llm_model), settings)
 
     def retrieve(self, question: str, top_k: int | None = None):

@@ -18,7 +18,7 @@ from syllabot.embeddings import get_embedder
 from syllabot.generation import get_generator
 from syllabot.ingest.loaders import SUPPORTED_SUFFIXES
 from syllabot.pipeline import QAEngine, ingest_paths
-from syllabot.store import LocalVectorStore
+from syllabot.store import open_store
 
 settings = Settings.from_env()
 app = FastAPI(title="Syllabot", version="0.1.0")
@@ -33,14 +33,11 @@ _engine: QAEngine | None = None
 
 
 def get_engine() -> QAEngine:
-    """Load the index once; create an empty one if nothing has been ingested yet."""
+    """Open the store once; a local index starts empty if nothing has been ingested yet."""
     global _engine
     if _engine is None:
         embedder = get_embedder(settings.embedder, settings.embedding_model)
-        try:
-            store = LocalVectorStore.load(settings.index_dir)
-        except FileNotFoundError:
-            store = LocalVectorStore(embedder_name=embedder.name)
+        store = open_store(settings, embedder.name)
         _engine = QAEngine(store, embedder, get_generator(settings.generator, settings.llm_model), settings)
     return _engine
 

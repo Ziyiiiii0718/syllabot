@@ -27,8 +27,9 @@ class Settings:
     embedder: str = "hashing"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
 
-    # "local" = numpy index saved to data/index. "pgvector" = Supabase (stage 1, TODO).
+    # "local" = numpy index saved to data/index. "pgvector" = Supabase Postgres (db_url).
     vector_store: str = "local"
+    db_url: str = ""
 
     # "claude" calls the Anthropic API. "extractive" needs no key: it returns the top
     # chunks as the answer, so the whole pipeline can be tested without spending money.
@@ -55,6 +56,7 @@ class Settings:
         s.embedder = env.get("SYLLABOT_EMBEDDER", s.embedder)
         s.embedding_model = env.get("SYLLABOT_EMBEDDING_MODEL", s.embedding_model)
         s.vector_store = env.get("SYLLABOT_VECTOR_STORE", s.vector_store)
+        s.db_url = env.get("SUPABASE_DB_URL", s.db_url)
         s.generator = env.get("SYLLABOT_GENERATOR", s.generator)
         s.llm_model = env.get("SYLLABOT_LLM_MODEL", s.llm_model)
         s.chunk_size = int(env.get("SYLLABOT_CHUNK_SIZE", s.chunk_size))

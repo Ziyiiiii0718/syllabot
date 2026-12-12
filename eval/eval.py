@@ -67,6 +67,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         if args.index_from:
             settings.index_dir = Path(tmp)
+            settings.vector_store = "local"  # a throwaway index, never written to Supabase
             ingest_dir(Path(args.index_from), settings)
         engine = QAEngine.from_settings(settings)
         res = evaluate(items, engine, answer=not args.retrieval_only)
