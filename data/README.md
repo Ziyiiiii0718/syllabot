@@ -9,6 +9,8 @@ data/
       lecture01.pdf
       mock_midterm1.pdf
   index/          created by `python -m syllabot ingest` (vectors + chunk text)
+  quest/          bank.json (quest questions) and progress.json (coins, stars, goals); see docs/QUEST.md
+  rooms/          one folder per exam room: room.json, progress.json, and per sub-room materials/ + bank.json
 ```
 
 - File names become document ids: `Lecture 5 - Regression.pdf` -> `lecture_5_regression`.

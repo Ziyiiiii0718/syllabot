@@ -1,4 +1,4 @@
-"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"` and `init-db`."""
+"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"`, `init-db` and `quest-generate`."""
 
 from __future__ import annotations
 
@@ -54,6 +54,38 @@ def cmd_init_db(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_quest_generate(args, settings: Settings) -> int:
+    from syllabot.quest.generate import build_bank, get_writer
+    from syllabot.quest.verify import get_checker
+    from syllabot.store import open_store
+
+    try:
+        store = open_store(settings, "", create=False)
+    except FileNotFoundError as e:
+        print(e)
+        return 1
+    chunks = getattr(store, "chunks", None)
+    if chunks is None:
+        print("quest-generate reads the local index for now. Run with SYLLABOT_VECTOR_STORE=local.")
+        return 1
+    writer = get_writer(args.writer or settings.quest_writer, settings.llm_model)
+    checker = get_checker(args.check or settings.quest_check, settings.judge_model)
+    bank, report = build_bank(chunks, writer, per_level=args.per_level, course=args.course, checker=checker)
+    out = Path(args.out) if args.out else settings.quest_bank
+    bank.save(out)
+    print(f"Wrote {report.questions} questions in {report.levels} levels -> {out}")
+    if report.dropped:
+        print(f"Dropped {report.dropped} questions that cited no excerpt or had an invalid answer.")
+    if report.rejected:
+        print(f"Self-check dropped {len(report.rejected)} questions it couldn't tie to the source:")
+        for prompt, reason in report.rejected[:10]:
+            print(f"  - {prompt[:70]} ({reason})")
+    if report.skipped_docs:
+        print("No questions for: " + ", ".join(report.skipped_docs))
+    print("Check the questions against the materials before you rely on them.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="syllabot", description="Syllabot: course Q&A assistant")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -67,9 +99,16 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("init-db", help="create the pgvector tables in SUPABASE_DB_URL (safe to re-run)")
 
+    p_quest = sub.add_parser("quest-generate", help="write quest questions from the local index (offline, or with Claude: costs API usage)")
+    p_quest.add_argument("--per-level", type=int, default=8, help="questions to ask for per document (default 8)")
+    p_quest.add_argument("--course", default="", help="course name shown in the quest page")
+    p_quest.add_argument("--out", help="where to write the bank (default data/quest/bank.json)")
+    p_quest.add_argument("--check", choices=["heuristic", "claude", "none"], help="self-check questions against their sources (default SYLLABOT_QUEST_CHECK or heuristic; claude costs usage)")
+    p_quest.add_argument("--writer", choices=["offline", "claude"], help="offline = free fill-in-the-blank; claude = real questions, costs API usage (default SYLLABOT_QUEST_WRITER or offline)")
+
     args = parser.parse_args(argv)
     settings = Settings.from_env()
-    return {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db}[args.command](args, settings)
+    return {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db, "quest-generate": cmd_quest_generate}[args.command](args, settings)
 
 
 if __name__ == "__main__":
