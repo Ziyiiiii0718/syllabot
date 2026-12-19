@@ -114,6 +114,23 @@ cd backend && uvicorn syllabot.api:app --reload --port 8000
 cd frontend && npm install && npm run dev  # http://localhost:3000
 ```
 
+The browser only talks to the Next.js server (`/api/ask`, `/api/upload`), which forwards
+requests to FastAPI with the API token added server-side (`frontend/lib/backend.ts`).
+
+### Deploy
+
+Frontend on Vercel, API on Render (Docker, `render.yaml`), vectors in Supabase pgvector.
+Step-by-step checklist (in Chinese): [`docs/DEPLOY_zh.md`](docs/DEPLOY_zh.md). The deployment
+keeps course content private:
+
+- the whole site sits behind a password (`SITE_PASSWORD`, `frontend/middleware.ts`);
+- the API needs a bearer token (`SYLLABOT_API_TOKEN`) for `/ask`, `/upload` and `/ready`;
+  `/health` is public and says nothing about the content;
+- uploads are off on the server (`SYLLABOT_ALLOW_UPLOAD=false`); course files are ingested
+  from your own machine straight into Supabase;
+- row level security is on for both tables, so Supabase's public REST API can't read them
+  (`python -m syllabot check-db` or `supabase/check.sql` verifies this).
+
 ## Project layout
 
 ```
@@ -129,12 +146,18 @@ backend/
     evaluation.py        eval-set loader and metrics
     judge.py             LLM judge for answer accuracy + faithfulness (off by default)
     stats.py             bootstrap confidence intervals
-    api.py               FastAPI app
-    cli.py               python -m syllabot ingest | ask
+    api.py               FastAPI app (/ask, /upload, /health, /ready, token check)
+    cli.py               python -m syllabot ingest | ask | init-db | check-db
   tests/
+  Dockerfile             API container (build from the repo root)
 frontend/                Next.js app (upload + ask + sources)
+  app/api/               server-side proxy routes that add the API token
+  middleware.ts          password gate for the whole site
 eval/                    eval.py, question template, how to label
-supabase/schema.sql      tables for pgvector (`python -m syllabot init-db` runs it)
+supabase/schema.sql      tables for pgvector + row level security (`python -m syllabot init-db` runs it)
+supabase/check.sql       read-only check of the database setup (`python -m syllabot check-db`)
+render.yaml              Render Blueprint for the API
+docs/DEPLOY_zh.md        deployment checklist
 data/                    your course files and the index (gitignored)
 examples/                a tiny sample file written for this repo
 ```
@@ -145,6 +168,7 @@ examples/                a tiny sample file written for this repo
 - [ ] **Stage 0**: pick course materials, write the first 20 eval questions (~20% unanswerable)
 - [x] Supabase pgvector store, selectable with `SYLLABOT_VECTOR_STORE=pgvector`
 - [x] LLM judge for answer accuracy and faithfulness (`--judge claude`, off by default), bootstrap 95% CIs on every eval metric
+- [x] Deployment config: Dockerfile, Render Blueprint, password-protected Vercel frontend, API token, RLS check (not deployed yet)
 - [ ] **Stage 1 (MVP)**: real embeddings, Claude answers, click a citation to open the page, spot-check the LLM judge by hand, tune the abstention threshold, baseline table in this README
 - [ ] OCR / vision transcription for handwritten notes, compared on the eval set
 - [ ] **Stage 2**: synthetic question generation, hard-negative mining, fine-tune the embedder (Colab notebook), BM25 vs baseline vs fine-tuned with paired bootstrap CIs on the differences

@@ -40,3 +40,10 @@ create index if not exists chunks_embedder_idx on chunks (embedder);
 --     where embedder = 'BAAI/bge-small-en-v1.5';
 --
 -- Postgres only uses it for queries written with the same cast and the same filter.
+
+-- Keep course content private. Supabase also serves every table in `public` through its REST
+-- API to anyone holding the project's anon key (which is meant to be public). Row level
+-- security with no policies blocks that API completely. Syllabot itself connects as the
+-- `postgres` role through SUPABASE_DB_URL, which owns the tables and isn't affected.
+alter table documents enable row level security;
+alter table chunks    enable row level security;

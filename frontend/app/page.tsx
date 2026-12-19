@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Calls go to this site's own /api routes, which forward them to the backend with the
+// API token added on the server (see lib/backend.ts). The browser never sees the token.
 
 type Citation = { doc_id: string; page: number };
 type Source = { doc_id: string; page: number; score: number; text: string };
@@ -20,15 +21,18 @@ export default function Home() {
     setLoading(true);
     setStatus("");
     try {
-      const res = await fetch(`${API}/ask`, {
+      const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question }),
       });
-      if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.detail ?? `${res.status}`);
+      }
       setResult(await res.json());
     } catch (err) {
-      setStatus(`Request failed: ${err}. Is the backend running on ${API}?`);
+      setStatus(`Request failed: ${err}`);
     } finally {
       setLoading(false);
     }
@@ -41,8 +45,8 @@ export default function Home() {
     body.append("file", file);
     setStatus(`Uploading ${file.name}...`);
     try {
-      const res = await fetch(`${API}/upload`, { method: "POST", body });
-      const data = await res.json();
+      const res = await fetch("/api/upload", { method: "POST", body });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail ?? res.status);
       const ocr = data.pages_needing_ocr ? `, ${data.pages_needing_ocr} handwritten pages skipped (OCR not done yet)` : "";
       setStatus(`Indexed ${data.file}: ${data.pages} pages, ${data.chunks} chunks${ocr}.`);

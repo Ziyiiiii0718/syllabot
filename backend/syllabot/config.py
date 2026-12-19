@@ -49,6 +49,17 @@ class Settings:
     top_k: int = 5
     min_score: float = 0.15
 
+    # --- Web API (deployment) ---
+    # Browser origins allowed to call the API directly (comma-separated in the env var).
+    cors_origins: tuple[str, ...] = ("http://localhost:3000",)
+    # When set, /ask and /upload need "Authorization: Bearer <token>". Leave it empty only on
+    # your own machine: a deployed backend without it lets anyone read your course chunks.
+    api_token: str = ""
+    # /upload stores whatever is sent. Turn it off on a public host and ingest from your
+    # laptop with `python -m syllabot ingest` instead.
+    allow_upload: bool = True
+    max_upload_mb: int = 25
+
     @classmethod
     def from_env(cls) -> "Settings":
         s = cls()
@@ -70,4 +81,16 @@ class Settings:
         s.chunk_overlap = int(env.get("SYLLABOT_CHUNK_OVERLAP", s.chunk_overlap))
         s.top_k = int(env.get("SYLLABOT_TOP_K", s.top_k))
         s.min_score = float(env.get("SYLLABOT_MIN_SCORE", s.min_score))
+        if "SYLLABOT_CORS_ORIGINS" in env:
+            s.cors_origins = tuple(
+                o.strip().rstrip("/") for o in env["SYLLABOT_CORS_ORIGINS"].split(",") if o.strip()
+            )
+        s.api_token = env.get("SYLLABOT_API_TOKEN", s.api_token).strip()
+        if "SYLLABOT_ALLOW_UPLOAD" in env:
+            s.allow_upload = _truthy(env["SYLLABOT_ALLOW_UPLOAD"])
+        s.max_upload_mb = int(env.get("SYLLABOT_MAX_UPLOAD_MB", s.max_upload_mb))
         return s
+
+
+def _truthy(value: str) -> bool:
+    return value.strip().lower() in {"1", "true", "yes", "on"}

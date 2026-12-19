@@ -12,7 +12,8 @@ def test_upload_then_ask(tmp_path, monkeypatch):
     api = importlib.reload(api)  # pick up the env var
     client = TestClient(api.app)
 
-    assert client.get("/health").json()["chunks"] == 0
+    assert client.get("/health").json()["status"] == "ok"
+    assert client.get("/ready").json()["chunks"] == 0
 
     with SAMPLE.open("rb") as f:
         r = client.post("/upload", files={"file": ("sample_notes.txt", f, "text/plain")})
