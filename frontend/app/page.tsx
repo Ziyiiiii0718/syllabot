@@ -54,7 +54,7 @@ export default function Home() {
   return (
     <main>
       <h1>Syllabot</h1>
-      <p className="muted">Answers only from your uploaded course materials, with page citations.</p>
+      <p className="muted">Answers only from your uploaded course materials, with page citations. Practice with <a href="/quest">quest mode</a>.</p>
 
       <label className="muted">
         Upload a PDF or text file: <input type="file" accept=".pdf,.txt,.md" onChange={upload} />

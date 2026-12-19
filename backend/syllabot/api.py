@@ -18,6 +18,7 @@ from syllabot.embeddings import get_embedder
 from syllabot.generation import get_generator
 from syllabot.ingest.loaders import SUPPORTED_SUFFIXES
 from syllabot.pipeline import QAEngine, ingest_paths
+from syllabot.quest.api import QuestService, make_router
 from syllabot.store import open_store
 
 settings = Settings.from_env()
@@ -30,6 +31,17 @@ app.add_middleware(
 )
 
 _engine: QAEngine | None = None
+_quest: QuestService | None = None
+
+
+def get_quest() -> QuestService:
+    global _quest
+    if _quest is None:
+        _quest = QuestService.from_settings(settings)
+    return _quest
+
+
+app.include_router(make_router(get_quest))
 
 
 def get_engine() -> QAEngine:

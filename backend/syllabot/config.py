@@ -41,6 +41,12 @@ class Settings:
     judge: str = "none"
     judge_model: str = "claude-opus-5-5"
 
+    # Quest mode (gamified practice). The bank is written by `python -m syllabot quest-generate`
+    # or by hand; progress is one JSON file. Both live in data/ so they stay out of git.
+    # With no bank file yet, the API serves examples/quest_bank.example.json.
+    quest_bank: Path = REPO_ROOT / "data" / "quest" / "bank.json"
+    quest_progress: Path = REPO_ROOT / "data" / "quest" / "progress.json"
+
     # Chunking
     chunk_size: int = 800        # characters
     chunk_overlap: int = 100
@@ -56,8 +62,14 @@ class Settings:
         if "SYLLABOT_DATA_DIR" in env:
             s.data_dir = Path(env["SYLLABOT_DATA_DIR"])
             s.index_dir = s.data_dir / "index"
+            s.quest_bank = s.data_dir / "quest" / "bank.json"
+            s.quest_progress = s.data_dir / "quest" / "progress.json"
         if "SYLLABOT_INDEX_DIR" in env:
             s.index_dir = Path(env["SYLLABOT_INDEX_DIR"])
+        if "SYLLABOT_QUEST_BANK" in env:
+            s.quest_bank = Path(env["SYLLABOT_QUEST_BANK"])
+        if "SYLLABOT_QUEST_PROGRESS" in env:
+            s.quest_progress = Path(env["SYLLABOT_QUEST_PROGRESS"])
         s.embedder = env.get("SYLLABOT_EMBEDDER", s.embedder)
         s.embedding_model = env.get("SYLLABOT_EMBEDDING_MODEL", s.embedding_model)
         s.vector_store = env.get("SYLLABOT_VECTOR_STORE", s.vector_store)
