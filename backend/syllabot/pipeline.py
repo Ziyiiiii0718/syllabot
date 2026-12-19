@@ -8,6 +8,7 @@ from pathlib import Path
 from syllabot.config import Settings
 from syllabot.embeddings import Embedder, embed_queries, get_embedder
 from syllabot.generation import ABSTAIN_TOKEN, Generator, get_generator, parse_citations, render_citations
+from syllabot.retrieval import BM25, RETRIEVERS, reciprocal_rank_fusion
 from syllabot.ingest import chunk_pages, iter_files, load_file
 from syllabot.store import LocalVectorStore, VectorStore, open_store
 from syllabot.types import Answer, Page
@@ -57,10 +58,22 @@ class QAEngine:
                 f"Index was built with {store.embedder_name!r} but the current embedder is "
                 f"{embedder.name!r}. Re-run ingest or change SYLLABOT_EMBEDDER."
             )
+        if settings.retriever not in RETRIEVERS:
+            raise ValueError(f"Unknown retriever: {settings.retriever!r} (expected one of {RETRIEVERS})")
         self.store = store
         self.embedder = embedder
         self.generator = generator
         self.settings = settings
+        self._bm25: BM25 | None = None
+
+    @property
+    def bm25(self) -> BM25:
+        if self._bm25 is None:
+            chunks = getattr(self.store, "chunks", None)
+            if chunks is None:
+                raise ValueError("BM25 and hybrid retrieval need the local index (SYLLABOT_VECTOR_STORE=local)")
+            self._bm25 = BM25(chunks)
+        return self._bm25
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "QAEngine":
@@ -68,15 +81,34 @@ class QAEngine:
         store = open_store(settings, embedder.name, create=False)
         return cls(store, embedder, get_generator(settings.generator, settings.llm_model), settings)
 
-    def retrieve(self, question: str, top_k: int | None = None):
+    def _dense(self, question: str, top_k: int):
         qv = embed_queries(self.embedder, [question])[0]
-        return self.store.search(qv, top_k or self.settings.top_k)
+        return self.store.search(qv, top_k)
+
+    def retrieve(self, question: str, top_k: int | None = None):
+        """Top chunks, ranked by the retriever in settings (dense, bm25 or hybrid)."""
+        top_k = top_k or self.settings.top_k
+        kind = self.settings.retriever
+        if kind == "dense":
+            return self._dense(question, top_k)
+        if kind == "bm25":
+            return self.bm25.search(question, top_k)
+        depth = max(top_k, self.settings.fusion_depth)
+        return reciprocal_rank_fusion(
+            [self._dense(question, depth), self.bm25.search(question, depth)], top_k, self.settings.rrf_k
+        )
+
+    def relevance(self, question: str) -> float:
+        """Cosine similarity of the closest chunk. Gate 1 uses this whatever the retriever,
+        because BM25 and fused scores have no fixed scale to set a threshold on."""
+        best = self._dense(question, 1)
+        return best[0].score if best else 0.0
 
     def ask(self, question: str) -> Answer:
         retrieved = self.retrieve(question)
 
         # Gate 1: nothing similar enough in the materials -> don't even call the LLM.
-        best = retrieved[0].score if retrieved else 0.0
+        best = self.relevance(question) if retrieved else 0.0
         if best < self.settings.min_score:
             return Answer(
                 text="I couldn't find this in the course materials.",
