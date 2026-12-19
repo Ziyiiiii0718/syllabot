@@ -1,0 +1,14 @@
+# Keep course files, indexes, secrets and build junk out of the Docker build context.
+data/
+eval/questions.csv
+eval/results/
+**/.env
+**/.env.*
+!**/.env.example
+**/__pycache__/
+**/*.egg-info/
+**/.pytest_cache/
+**/.venv/
+frontend/
+models/
+.git/
