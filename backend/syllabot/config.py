@@ -46,6 +46,10 @@ class Settings:
     chunk_overlap: int = 100
 
     # Retrieval + abstention gate 1 (tune this on the eval set!)
+    # "dense" = embeddings only, "bm25" = keywords only, "hybrid" = both, merged with RRF.
+    retriever: str = "dense"
+    fusion_depth: int = 50   # hybrid: how deep each ranking goes before fusing
+    rrf_k: int = 60          # hybrid: reciprocal rank fusion constant
     top_k: int = 5
     min_score: float = 0.15
 
@@ -68,6 +72,9 @@ class Settings:
         s.judge_model = env.get("SYLLABOT_JUDGE_MODEL", s.judge_model)
         s.chunk_size = int(env.get("SYLLABOT_CHUNK_SIZE", s.chunk_size))
         s.chunk_overlap = int(env.get("SYLLABOT_CHUNK_OVERLAP", s.chunk_overlap))
+        s.retriever = env.get("SYLLABOT_RETRIEVER", s.retriever)
+        s.fusion_depth = int(env.get("SYLLABOT_FUSION_DEPTH", s.fusion_depth))
+        s.rrf_k = int(env.get("SYLLABOT_RRF_K", s.rrf_k))
         s.top_k = int(env.get("SYLLABOT_TOP_K", s.top_k))
         s.min_score = float(env.get("SYLLABOT_MIN_SCORE", s.min_score))
         return s

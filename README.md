@@ -142,7 +142,8 @@ examples/                a tiny sample file written for this repo
 ## Roadmap
 
 - [x] Scaffold: parsing by page, chunking, local index, citations, two abstention gates, eval metrics, API, minimal UI
-- [ ] **Stage 0**: pick course materials, write the first 20 eval questions (~20% unanswerable)
+- [x] **Stage 0**: STATS 3A03 Unit 4, 37 eval questions (6 unanswerable), first baseline (see Results)
+- [x] BM25 and hybrid retrieval, `eval/compare.py` with paired bootstrap CIs
 - [x] Supabase pgvector store, selectable with `SYLLABOT_VECTOR_STORE=pgvector`
 - [x] LLM judge for answer accuracy and faithfulness (`--judge claude`, off by default), bootstrap 95% CIs on every eval metric
 - [ ] **Stage 1 (MVP)**: real embeddings, Claude answers, click a citation to open the page, spot-check the LLM judge by hand, tune the abstention threshold, baseline table in this README
@@ -152,7 +153,46 @@ examples/                a tiny sample file written for this repo
 
 ## Results
 
-_Baseline and fine-tuned numbers go here once the eval set exists._
+First real run, Dec 2026: STATS 3A03 Unit 4 (8 lecture slide decks, 3 practice sets with
+solutions, 323 pages). 37 hand-written questions: 31 answerable with gold pages, 6 outside the
+materials. Questions were split before any tuning: 19 dev (used to pick settings), 18 test
+(held out). The questions and course files are private and not in this repo.
+
+Embedder: the offline hashing embedder. Answers: extractive (free). Retrieval numbers with
+95% bootstrap CIs; "diff" is the paired bootstrap difference against the baseline.
+
+**Held-out test split (15 answerable, 3 unanswerable)**
+
+| setup | recall@5 | recall@10 | MRR |
+|---|---|---|---|
+| dense (baseline) | 0.47 [0.20, 0.73] | 0.53 [0.27, 0.80] | 0.39 [0.18, 0.63] |
+| hybrid (dense + BM25, RRF) | 0.53 [0.27, 0.80] | 0.67 [0.40, 0.87] | 0.41 [0.19, 0.63] |
+| **BM25** | **0.60** [0.33, 0.87] | **0.80** [0.60, 1.00] | **0.47** [0.27, 0.68] |
+| diff BM25 vs baseline | +0.13 [-0.13, +0.40] | **+0.27 [+0.07, +0.53]** | **+0.08 [+0.01, +0.16]** |
+
+**All 37 questions (31 answerable)**
+
+| setup | recall@1 | recall@5 | recall@10 | MRR |
+|---|---|---|---|---|
+| dense (baseline) | 0.32 | 0.58 | 0.65 | 0.43 |
+| hybrid | 0.39 | 0.68 | 0.77 | 0.52 |
+| BM25 | 0.48 | 0.74 | 0.84 | 0.60 |
+| diff BM25 vs baseline | +0.16 [+0.03, +0.29] | +0.16 [+0.00, +0.32] | +0.19 [+0.06, +0.35] | +0.16 [+0.07, +0.26] |
+
+Abstention: with the default `min_score` 0.15 the system answered all 6 out-of-scope questions.
+Raising it to 0.25 (picked on dev) refused 4 of 6 on the full set (2 of 3 on test) with no wrong
+refusals of answerable questions. The two it still answered share words with the slides
+("logit", "time").
+
+What this says: slides are full of exact terms (Box-Cox, heteroscedasticity, mean square pure
+error), so keyword search beats the toy embedder clearly. Hybrid sits in between because the
+dense half is weak; the next run swaps in `bge-small-en-v1.5`, where hybrid should do better.
+Chunk size (400 / 800 / 1500 characters) made no difference on dev, since most slides are
+shorter than 400 characters. Most remaining misses land on the right lecture but on its
+recap or a neighbouring slide.
+
+Not measured yet: answer accuracy and faithfulness (needs the Claude generator and judge, which
+cost API calls), and a real embedding model.
 
 ## Notes on materials
 
