@@ -11,7 +11,8 @@ A bank is a list of levels; a level is a list of questions. On disk it is one JS
             {"id": "L1-1", "type": "num", "prompt": "...", "answer": 15.79, "tol": 0.15,
              "explanation": "...", "sources": [...]}]}]}
 
-kind is "level" (one per lecture) or "boss" (one per practice set). `sources` point at the
+kind is "level" (one per lecture) or "boss" (one per practice set). An optional "group" names the
+sub-room a level came from when a room merges several banks (see syllabot/rooms.py). `sources` point at the
 same (doc_id, page) pairs the Q&A citations use, so the UI can link a question back to the slide.
 Real course banks live in data/quest/ (gitignored); examples/quest_bank.example.json is a
 small bank written from examples/sample_notes.txt.
@@ -45,6 +46,7 @@ class Question:
     choices: list[str] = field(default_factory=list)
     tol: float = 0.0               # absolute tolerance for "num"
     sources: list[Citation] = field(default_factory=list)
+    verified_by: str = ""          # which self-check passed it ("heuristic", "judge:..."), "" if none
 
     def validate(self) -> None:
         if self.type not in QUESTION_TYPES:
@@ -77,6 +79,7 @@ class Level:
     questions: list[Question]
     kind: str = "level"
     source_docs: list[str] = field(default_factory=list)
+    group: str = ""                # sub-room id in a room; levels unlock in order within a group
 
     def validate(self) -> None:
         if self.kind not in LEVEL_KINDS:
@@ -140,6 +143,7 @@ class QuestionBank:
                     title=str(lv.get("title", lv["id"])),
                     kind=str(lv.get("kind", "level")),
                     source_docs=[str(d) for d in lv.get("source_docs", [])],
+                    group=str(lv.get("group", "")),
                     questions=[_question_from_dict(q) for q in lv["questions"]],
                 )
                 for lv in data["levels"]
@@ -163,6 +167,7 @@ def _question_from_dict(q: dict) -> Question:
         choices=[str(c) for c in q.get("choices", [])],
         tol=float(q.get("tol", 0.0)),
         sources=[Citation(doc_id=str(s["doc_id"]), page=int(s["page"])) for s in q.get("sources", [])],
+        verified_by=str(q.get("verified_by", "")),
     )
 
 

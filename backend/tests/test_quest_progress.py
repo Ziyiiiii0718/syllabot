@@ -17,8 +17,38 @@ def test_coins_wrong_book_and_review():
     p.record_answer("L1-1", False, today=D)
     assert p.wrong_book == ["L1-1"]                       # no duplicates
     out = p.record_answer("L1-1", True, review=True, today=D)
-    assert out.coins_gained == 5 and p.wrong_book == []
+    assert out.coins_gained == 5 and p.wrong_book == ["L1-1"]   # not due yet: stays in the book
     assert (p.total_answered, p.total_correct) == (5, 3)
+    assert p.attempts == {"L1-0": 2, "L1-1": 3}
+
+
+def test_forgetting_curve_1_3_7_days():
+    p = Progress()
+    p.record_answer("q", False, today=D)
+    assert p.due_reviews(today=D) == [] and p.due_reviews(today=D + timedelta(days=1)) == ["q"]
+    day = D + timedelta(days=1)
+    p.record_answer("q", True, review=True, today=day)          # passed the 1-day check
+    assert p.reviews["q"].due == (day + timedelta(days=3)).isoformat()
+    p.record_answer("q", True, review=True, today=day + timedelta(days=1))   # early: no change
+    assert p.reviews["q"].stage == 1
+    day += timedelta(days=3)
+    p.record_answer("q", True, review=True, today=day)          # passed the 3-day check
+    assert p.reviews["q"].due == (day + timedelta(days=7)).isoformat()
+    p.record_answer("q", False, today=day + timedelta(days=2))  # missed again: back to 1 day
+    assert p.reviews["q"].stage == 0
+    day += timedelta(days=3)
+    for gap in (0, 3, 7):
+        day += timedelta(days=gap)
+        p.record_answer("q", True, review=True, today=day)
+    assert p.wrong_book == [] and p.reviews == {}
+
+
+def test_due_reviews_most_overdue_first():
+    p = Progress()
+    p.record_answer("late", False, today=D - timedelta(days=5))
+    p.record_answer("soon", False, today=D - timedelta(days=1))
+    p.record_answer("new", False, today=D)
+    assert p.due_reviews(today=D) == ["late", "soon"]
 
 
 def test_levels_stars_unlock_and_revive():

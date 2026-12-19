@@ -38,3 +38,33 @@ def test_quest_flow(client):
 
     assert client.post("/quest/study", json={"seconds": 120}).json()["progress"]["study_minutes"] == 2
     assert client.post("/quest/settings", json={"unlock_all": True}).json()["progress"]["unlock_all"]
+
+
+def test_rooms_flow(client):
+    from conftest import SAMPLE
+
+    assert client.get("/rooms").json() == []
+    room = client.post("/rooms", json={"name": "3A03 Final"}).json()
+    assert room["id"] == "3a03-final"
+    room = client.post("/rooms/3a03-final/subrooms", json={"name": "Unit 4"}).json()
+    assert room["subrooms"][0]["id"] == "unit-4"
+    assert client.get("/rooms/nope").status_code == 404
+    assert client.get("/rooms/3a03-final/quest/state").json()["levels"] == []
+
+    with SAMPLE.open("rb") as f:
+        r = client.post("/rooms/3a03-final/subrooms/unit-4/materials", files={"file": ("notes.txt", f, "text/plain")})
+    assert r.status_code == 200 and r.json()["room"]["subrooms"][0]["materials"] == ["notes.txt"]
+    bad = client.post("/rooms/3a03-final/subrooms/unit-4/materials", files={"file": ("x.docx", b"hi", "application/octet-stream")})
+    assert bad.status_code == 400
+
+    gen = client.post("/rooms/3a03-final/subrooms/unit-4/generate", json={"per_level": 4}).json()
+    assert gen["writer"] == "offline" and gen["check"] == "heuristic" and gen["questions"] > 0
+
+    state = client.get("/rooms/3a03-final/quest/state").json()
+    assert state["levels"][0]["group"] == "unit-4" and state["levels"][0]["unlocked"]
+    qid = state["levels"][0]["questions"][0]["id"]
+    r = client.post("/rooms/3a03-final/quest/answer", json={"question_id": qid, "response": 99}).json()
+    assert not r["correct"] and r["progress"]["wrong_book"] == [qid] and r["progress"]["due_reviews"] == []
+    # the room's progress is separate from the single quest's
+    assert client.get("/quest/state").json()["progress"]["wrong_book"] == []
+    assert client.delete("/rooms/3a03-final/subrooms/unit-4/materials/notes.txt").status_code == 200

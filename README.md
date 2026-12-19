@@ -11,9 +11,11 @@ and a fine-tuned embedding model that beats the baseline with confidence interva
 A detailed step-by-step walkthrough of how the project was built (in Chinese, with an English
 interview Q&A and a glossary) is in [docs/WALKTHROUGH_zh.md](docs/WALKTHROUGH_zh.md).
 
-Quest mode turns the same materials into a study game: levels per lecture, boss levels for
-practice sets, coins, a wrong-answer book and reward chests you set for yourself. See
-[docs/QUEST.md](docs/QUEST.md).
+Quest mode turns the same materials into a study game: make a room per exam and a sub-room per
+unit, drop in slides and practice problems, and Syllabot generates levels per lecture and boss
+levels for practice sets, self-checked against the slides. Coins, a wrong-answer book that brings
+questions back after 1, 3 and 7 days, a weak-spot map and reward chests you set for yourself.
+See [docs/QUEST.md](docs/QUEST.md).
 
 ## How it works
 

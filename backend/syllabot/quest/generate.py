@@ -7,8 +7,9 @@ mapped back to (doc_id, page), like Q&A citations, and any question that cites n
 tag that doesn't exist, or has an invalid answer is dropped. Documents whose name looks like a
 practice set / assignment / exam become "boss" levels.
 
-The writer is pluggable (anything with `write(doc_id, excerpts, n)` returning parsed JSON), so
-tests use a stub and nothing calls the API unless you run `python -m syllabot quest-generate`.
+The writer is pluggable (anything with `write(doc_id, excerpts, n)` returning parsed JSON).
+OfflineQuestionWriter (the default, SYLLABOT_QUEST_WRITER=offline) makes fill-in-the-blank
+questions with no API; ClaudeQuestionWriter (=claude) writes real questions and costs usage.
 Generated questions are a draft: check them against the materials before relying on them, the
 same way the eval set is hand-checked.
 """
@@ -22,6 +23,7 @@ from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
 from syllabot.quest.bank import BankError, Level, Question, QuestionBank
+from syllabot.quest.verify import QuestionChecker
 from syllabot.types import Chunk, Citation
 
 BOSS_PATTERN = re.compile(r"practice|assignment|exam|midterm|quiz|problem|solution", re.I)
@@ -125,6 +127,7 @@ class GenerationReport:
     questions: int = 0
     dropped: int = 0
     skipped_docs: list[str] = field(default_factory=list)   # no valid questions came back
+    rejected: list[tuple[str, str]] = field(default_factory=list)  # (prompt, reason) dropped by the self-check
 
 
 def group_by_doc(chunks: Iterable[Chunk]) -> dict[str, list[Chunk]]:
@@ -142,8 +145,12 @@ def build_bank(
     per_level: int = 8,
     max_chunks: int = 40,
     course: str = "",
+    checker: QuestionChecker | None = None,
 ) -> tuple[QuestionBank, GenerationReport]:
-    """Regular levels come first (in document-name order), then boss levels."""
+    """Regular levels come first (in document-name order), then boss levels.
+
+    With a checker, each question is checked against the excerpts it cites and dropped if it
+    fails (listed in report.rejected); kept questions record checker.name in verified_by."""
     report = GenerationReport()
     regular: list[Level] = []
     bosses: list[Level] = []
@@ -154,6 +161,19 @@ def build_bank(
         data = writer.write(doc_id, format_excerpts(doc_chunks), per_level)
         questions, dropped = parse_questions(data, doc_chunks, level_id)
         report.dropped += dropped
+        if checker is not None:
+            kept = []
+            for q in questions:
+                cited = {(s.doc_id, s.page) for s in q.sources}
+                result = checker.check(q, [c for c in doc_chunks if (c.doc_id, c.page) in cited])
+                if result.ok:
+                    q.verified_by = checker.name
+                    kept.append(q)
+                else:
+                    report.rejected.append((q.prompt[:120], result.reason))
+            for i, q in enumerate(kept):
+                q.id = f"{level_id}-{i}"
+            questions = kept
         if not questions:
             report.skipped_docs.append(doc_id)
             continue
@@ -197,3 +217,78 @@ class ClaudeQuestionWriter:
             return json.loads(text)
         except json.JSONDecodeError:
             return {"questions": []}
+
+
+_EXCERPT = re.compile(r"^\[S(\d+)\] \(source: [^\n]*\)\n(.*?)(?=\n\n\[S\d+\] \(source: |\Z)", re.S | re.M)
+_WORD = re.compile(r"[A-Za-z][A-Za-z\-]{5,}")
+_STOP = {
+    "because", "between", "should", "however", "therefore", "following", "example", "another",
+    "without", "through", "different", "whether", "itself", "before", "after", "these", "those",
+    "course", "materials", "distributed", "shared", "public", "consent", "instructor", "credit",
+    "department", "university", "solution", "solutions", "lecture", "provide",
+}
+
+
+class OfflineQuestionWriter:
+    """No API, no cost: fill-in-the-blank questions cut from the excerpts themselves.
+
+    It picks sentences, blanks out one content word, and uses other words from the same
+    document as wrong choices. Good enough to try rooms and quests end to end; switch to
+    SYLLABOT_QUEST_WRITER=claude for real questions.
+    """
+
+    def __init__(self, seed: int = 0):
+        import random
+
+        self.rng = random.Random(seed)
+
+    def write(self, doc_id: str, excerpts: str, n: int) -> dict:
+        blocks = [(int(m.group(1)), m.group(2)) for m in _EXCERPT.finditer(excerpts)]
+        vocab = sorted({w.lower() for _, t in blocks for w in _WORD.findall(t) if w.lower() not in _STOP})
+        split = [(tag, [" ".join(x.split()) for x in re.split(r"(?<=[.!?])\s+|\n+", text)]) for tag, text in blocks]
+        seen: dict[str, int] = {}
+        for _, sents in split:
+            for x in set(sents):
+                seen[x] = seen.get(x, 0) + 1
+        candidates = []
+        for tag, sents in split:
+            for sent in sents:
+                words = [w for w in _WORD.findall(sent) if w.lower() not in _STOP]
+                # skip repeated headers/footers ("Page 4 of 6") and fragments
+                if seen.get(sent, 0) > 2 or re.search(r"\bpage \d+ of \d+\b", sent, re.I):
+                    continue
+                if 40 <= len(sent) <= 240 and len(sent.split()) >= 6 and words:
+                    candidates.append((tag, sent, words))
+        self.rng.shuffle(candidates)
+        questions, used = [], set()
+        for tag, sent, words in candidates:
+            if len(questions) >= n:
+                break
+            word = max(words, key=len)
+            if sent in used:
+                continue
+            wrong = [w for w in vocab if w != word.lower()]
+            if len(wrong) < 3:
+                continue
+            choices = self.rng.sample(wrong, 3) + [word.lower()]
+            self.rng.shuffle(choices)
+            used.add(sent)
+            blanked = re.sub(rf"\b{re.escape(word)}\b", "_____", sent, count=1)
+            questions.append({
+                "type": "mc",
+                "prompt": f"Fill in the blank: “{blanked}”",
+                "choices": choices,
+                "answer": choices.index(word.lower()),
+                "tol": 0,
+                "explanation": f"The material says: “{sent}”",
+                "sources": [f"S{tag}"],
+            })
+        return {"questions": questions}
+
+
+def get_writer(kind: str, model: str = "") -> QuestionWriter:
+    if kind in ("", "offline"):
+        return OfflineQuestionWriter()
+    if kind == "claude":
+        return ClaudeQuestionWriter(model=model) if model else ClaudeQuestionWriter()
+    raise ValueError(f"Unknown question writer: {kind!r} (expected 'offline' or 'claude')")

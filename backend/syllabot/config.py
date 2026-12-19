@@ -46,6 +46,13 @@ class Settings:
     # With no bank file yet, the API serves examples/quest_bank.example.json.
     quest_bank: Path = REPO_ROOT / "data" / "quest" / "bank.json"
     quest_progress: Path = REPO_ROOT / "data" / "quest" / "progress.json"
+    # Rooms (one per exam, with sub-rooms per unit) live here, materials included.
+    rooms_dir: Path = REPO_ROOT / "data" / "rooms"
+    # Who writes quest questions: "offline" (fill-in-the-blank from the text, free) or "claude".
+    quest_writer: str = "offline"
+    # Self-check of generated questions against their sources: "heuristic" (free), "claude"
+    # (the eval LLM judge, costs usage) or "none".
+    quest_check: str = "heuristic"
 
     # Chunking
     chunk_size: int = 800        # characters
@@ -64,12 +71,17 @@ class Settings:
             s.index_dir = s.data_dir / "index"
             s.quest_bank = s.data_dir / "quest" / "bank.json"
             s.quest_progress = s.data_dir / "quest" / "progress.json"
+            s.rooms_dir = s.data_dir / "rooms"
         if "SYLLABOT_INDEX_DIR" in env:
             s.index_dir = Path(env["SYLLABOT_INDEX_DIR"])
         if "SYLLABOT_QUEST_BANK" in env:
             s.quest_bank = Path(env["SYLLABOT_QUEST_BANK"])
         if "SYLLABOT_QUEST_PROGRESS" in env:
             s.quest_progress = Path(env["SYLLABOT_QUEST_PROGRESS"])
+        if "SYLLABOT_ROOMS_DIR" in env:
+            s.rooms_dir = Path(env["SYLLABOT_ROOMS_DIR"])
+        s.quest_writer = env.get("SYLLABOT_QUEST_WRITER", s.quest_writer)
+        s.quest_check = env.get("SYLLABOT_QUEST_CHECK", s.quest_check)
         s.embedder = env.get("SYLLABOT_EMBEDDER", s.embedder)
         s.embedding_model = env.get("SYLLABOT_EMBEDDING_MODEL", s.embedding_model)
         s.vector_store = env.get("SYLLABOT_VECTOR_STORE", s.vector_store)
