@@ -93,6 +93,28 @@ GitHub 仓库是公开的，网站也挂在公网上，所以课程内容要靠�
 - 加课件：放进你电脑上的 `data/raw/`，再跑一次 `python -m syllabot ingest`。线上不用重新部署。
 - 打开 Claude 回答：Render 的 Environment 里填 `ANTHROPIC_API_KEY`，把 `SYLLABOT_GENERATOR` 改成 `claude`，保存后会自动重启。
 - 改代码：合并进 `main` 后，Render 和 Vercel 都会自动重新部署。
+- 换闯关题库：在电脑上跑 `python -m syllabot quest-upload <题库文件>`（见下一节），线上刷新就是新题，不用重新部署。
+
+## 7. 线上闯关：题库和进度放在 Supabase
+
+Render 的硬盘重启就清空，仓库又是公开的，所以线上的闯关题库、进度和房间都存在 Supabase 里
+（`quest_banks`、`quest_progress`、`quest_rooms` 三张表，和 chunks 一样开了行级安全）。
+只要 Render 上 `SYLLABOT_VECTOR_STORE=pgvector`，后端就自动用 Supabase 存闯关数据，不用加新变量。
+
+在你电脑的 `backend/` 文件夹里（已经 `source .venv/bin/activate`）：
+
+```bash
+python -m syllabot init-db                      # 建三张新表，旧数据不动，可以重复跑
+python -m syllabot check-db                     # 每行都应该是 [ok]
+python -m syllabot quest-upload ~/Downloads/bank.json            # 放到 /quest 页
+python -m syllabot quest-upload ~/Downloads/bank.json --room "3A03 Final" --subroom "Unit 4"   # 或放进房间
+```
+
+- 题库文件可以是后端格式的 `.json`，也可以直接用闯关小页面的 `questions.js`。
+- 想先看看能不能读：加 `--dry-run`，什么都不上传。
+- 再上传一次就是整体替换题库，进度保留（题目 id 没变的话，错题本也还在）。
+- 线上房间不能在网页上加课件或生成题目（上传是关着的）：在电脑上生成，再用 `--room/--subroom` 上传。
+- 题库文件里是课程内容，别放进仓库。
 
 ## 常见问题
 
@@ -100,7 +122,8 @@ GitHub 仓库是公开的，网站也挂在公网上，所以课程内容要靠�
 - **Supabase 发邮件说要暂停项目**：一周没有访问会暂停。后台点 **Resume project** 就能恢复，数据还在。
 - **上传显示 "Uploads are off"**：这是故意的，见第 0 节。用第 2 步第 6 条在电脑上入库。
 - **`check-db` 有 FAIL**：再跑一次 `python -m syllabot init-db`，然后重新检查。
-- **闯关页和房间：** 浏览器通过网站自己的 `/api/b/...` 转发到后端，同样要密码和令牌。线上关掉了上传，所以房间里不能在网页上加课件；Render 免费档的硬盘重启就清空，线上的房间和闯关进度会丢。闯关题库先在你电脑上用 `quest-generate` 生成，线上暂时只放示例题。
+- **闯关页和房间：** 浏览器通过网站自己的 `/api/b/...` 转发到后端，同样要密码和令牌。题库、进度和房间存在 Supabase（第 7 节），重启不会丢。还没上传题库时 `/quest` 显示示例题。
+- **闯关页显示 "quest tables aren't in Supabase yet"**：在电脑上跑一次 `python -m syllabot init-db`。
 - **网站显示 "SITE_PASSWORD is not set"**：Vercel 里没设密码。设好后在 **Deployments** 里点 **Redeploy**。
 
 ## 在本地先试一遍（可选）

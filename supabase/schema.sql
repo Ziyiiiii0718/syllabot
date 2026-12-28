@@ -41,9 +41,35 @@ create index if not exists chunks_embedder_idx on chunks (embedder);
 --
 -- Postgres only uses it for queries written with the same cast and the same filter.
 
+-- Quest mode (backend/syllabot/quest/pgstore.py), used when SYLLABOT_QUEST_STORE=supabase (or
+-- "auto" with the chunks in Supabase). Each row is one JSON document in the same shape as the
+-- files under data/quest/ and data/rooms/. Upload banks with `python -m syllabot quest-upload`.
+create table if not exists quest_banks (
+  bank_key    text primary key,              -- 'main' (the /quest page) or 'room/<room_id>/<sub_id>'
+  course      text not null default '',
+  bank        jsonb not null,                -- {"course": ..., "levels": [...]}, see quest/bank.py
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists quest_progress (
+  progress_key text primary key,             -- 'main' or 'room/<room_id>'
+  progress     jsonb not null default '{}'::jsonb,
+  updated_at   timestamptz not null default now()
+);
+
+create table if not exists quest_rooms (
+  room_id     text primary key,
+  room        jsonb not null,                -- name, created, sub-rooms in order
+  updated_at  timestamptz not null default now()
+);
+
 -- Keep course content private. Supabase also serves every table in `public` through its REST
 -- API to anyone holding the project's anon key (which is meant to be public). Row level
 -- security with no policies blocks that API completely. Syllabot itself connects as the
 -- `postgres` role through SUPABASE_DB_URL, which owns the tables and isn't affected.
 alter table documents enable row level security;
 alter table chunks    enable row level security;
+-- Question banks are course content too, and progress is yours: same treatment.
+alter table quest_banks    enable row level security;
+alter table quest_progress enable row level security;
+alter table quest_rooms    enable row level security;

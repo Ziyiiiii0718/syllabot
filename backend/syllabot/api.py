@@ -28,7 +28,9 @@ from syllabot.generation import get_generator
 from syllabot.ingest.loaders import SUPPORTED_SUFFIXES
 from syllabot.pipeline import QAEngine, ingest_paths
 from syllabot.quest.api import QuestError, QuestService, make_router
-from syllabot.rooms import RoomError, RoomStore
+from syllabot.quest.api import bank_version as quest_bank_version
+from syllabot.quest.pgstore import QuestStoreError
+from syllabot.rooms import RoomError, open_room_store
 from syllabot.store import open_store
 
 log = logging.getLogger("syllabot.api")
@@ -57,35 +59,55 @@ def require_token(authorization: str = Header(default="")) -> None:
 Auth = [Depends(require_token)]
 
 _engine: QAEngine | None = None
-_quest: QuestService | None = None
+
+# Quest banks, progress and rooms: files under data/, or Supabase (see Settings.quest_store).
+# The database is only reached on the first quest request, so a typo there can't stop /ask.
+_quest_db = None
+if settings.quest_backend() == "supabase":
+    from syllabot.quest.pgstore import QuestDB
+
+    _quest_db = QuestDB(settings.db_url)
+
+
+@app.exception_handler(QuestStoreError)
+def _quest_store_unavailable(request, exc: QuestStoreError):
+    log.error("quest store: %s", exc)
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+# One QuestService per bank version: uploading a new bank (quest-upload) or regenerating a
+# sub-room changes the version, and the next request picks the new bank up without a restart.
+_quest: tuple[str, QuestService] | None = None
 
 
 def get_quest() -> QuestService:
     global _quest
-    if _quest is None:
+    version = quest_bank_version(settings, _quest_db)
+    if _quest is None or _quest[0] != version:
         try:
-            _quest = QuestService.from_settings(settings)
+            _quest = (version, QuestService.from_settings(settings, _quest_db))
         except QuestError as e:  # e.g. no bank in the image: a clear 404, not a 500
             raise HTTPException(e.status, e.detail) from None
-    return _quest
+    return _quest[1]
 
 
 app.include_router(make_router(get_quest), dependencies=Auth)
 
 # ---- rooms: one per exam, sub-rooms per unit, each room has its own quest -------------------
-rooms = RoomStore(settings.rooms_dir)
-_room_quests: dict[str, QuestService] = {}
+rooms = open_room_store(settings, _quest_db)
+_room_quests: dict[str, tuple[str, QuestService]] = {}
 
 
 def get_room_quest(room_id: str) -> QuestService:
-    """FastAPI fills room_id from /rooms/{room_id}/quest. Cached so each room keeps one lock."""
-    if room_id not in _room_quests:
-        try:
-            bank = rooms.bank(room_id)
-        except RoomError as e:
-            raise HTTPException(status_code=404, detail=str(e)) from None
-        _room_quests[room_id] = QuestService(bank, rooms.progress_path(room_id))
-    return _room_quests[room_id]
+    """FastAPI fills room_id from /rooms/{room_id}/quest. Cached per room (one lock each)."""
+    try:
+        version = rooms.version(room_id)
+        cached = _room_quests.get(room_id)
+        if cached is None or cached[0] != version:
+            _room_quests[room_id] = (version, QuestService(rooms.bank(room_id), rooms.progress(room_id)))
+    except RoomError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from None
+    return _room_quests[room_id][1]
 
 
 app.include_router(make_router(get_room_quest, prefix="/rooms/{room_id}/quest"), dependencies=Auth)
@@ -210,6 +232,7 @@ def health() -> dict:
         "vector_store": settings.vector_store,
         "auth": bool(settings.api_token),
         "upload": settings.allow_upload,
+        "quest_store": settings.quest_backend(),
     }
 
 

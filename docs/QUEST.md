@@ -9,7 +9,9 @@ treasure chests ("100 correct answers → bubble tea").
 | File | What it does |
 |---|---|
 | `backend/syllabot/quest/bank.py` | Question bank schema (levels → questions), JSON load/save with validation, answer checking (`1/4`, `−0.5` and tolerances work) |
-| `backend/syllabot/quest/progress.py` | Coins, hearts → stars, level unlocking, wrong-answer book, daily streak, study time, goals and chests. Saved to `data/quest/progress.json` |
+| `backend/syllabot/quest/progress.py` | Coins, hearts → stars, level unlocking, wrong-answer book, daily streak, study time, goals and chests. Saved to `data/quest/progress.json` (or Supabase) |
+| `backend/syllabot/quest/pgstore.py` | Banks, progress and rooms in Supabase Postgres (see "Where quest data lives") |
+| `backend/syllabot/quest/convert.py` | Reads a bank file for `quest-upload`: backend `.json`, or the standalone quest page's `questions.js` |
 | `backend/syllabot/quest/generate.py` | Writes questions from ingested chunks. One level per document; every question must cite the `[S#]` excerpts it came from or it is dropped. Writers: `offline` (free fill-in-the-blank, default) or `claude` |
 | `backend/syllabot/quest/verify.py` | Self-check: each generated question is checked against the pages it cites before it can enter a level (`heuristic` default, or the eval LLM judge) |
 | `backend/syllabot/quest/api.py` | `QuestService` (state, answer, finish, revive, study, goals, settings, weak-topic map) and FastAPI routes under `/quest` and `/rooms/{room_id}/quest` |
@@ -17,6 +19,30 @@ treasure chests ("100 correct answers → bubble tea").
 | `frontend/app/quest/QuestBoard.tsx` | The game board: level map grouped by sub-room, play screen, chests, review, weak spots |
 | `frontend/app/quest/page.tsx`, `frontend/app/rooms/` | `/quest` (single quest), `/rooms` (list, new room), `/rooms/<id>` (sub-rooms, uploads, generate, the room's board) |
 | `examples/quest_bank.example.json` | A tiny bank from `examples/sample_notes.txt`, served when you have no bank yet |
+
+## Where quest data lives
+
+| `SYLLABOT_QUEST_STORE` | Banks, progress, rooms |
+|---|---|
+| `auto` (default) | `supabase` when the chunks are in Supabase (`SYLLABOT_VECTOR_STORE=pgvector` and `SUPABASE_DB_URL` set), else `files` |
+| `files` | `data/quest/bank.json`, `data/quest/progress.json`, `data/rooms/` |
+| `supabase` | tables `quest_banks`, `quest_progress`, `quest_rooms` in the `SUPABASE_DB_URL` database (`backend/syllabot/quest/pgstore.py`) |
+
+The deployed server uses Supabase: its disk is wiped on every restart, and course questions
+can't go in the public repo. Run `python -m syllabot init-db` once to add the tables, then put a
+bank there from your own computer:
+
+```bash
+python -m syllabot quest-upload bank.json                                     # the /quest page
+python -m syllabot quest-upload bank.json --room "3A03 Final" --subroom "Unit 4"   # a room (created if missing)
+python -m syllabot quest-upload questions.js --dry-run --out bank.json        # convert the standalone page's file
+```
+
+`quest-upload` reads a bank in the schema below (`.json`) or the standalone quest page's
+`questions.js` (`quest/convert.py`). The API notices a new bank on the next request; no restart.
+Rooms kept in Supabase have no materials (uploads are off on the server), so a sub-room's quest
+comes from `quest-upload --room ... --subroom ...` rather than the Generate button.
+Progress updates lock their row, so two answers at once can't overwrite each other.
 
 ## Rules
 

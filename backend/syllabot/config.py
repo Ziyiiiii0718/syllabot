@@ -46,6 +46,10 @@ class Settings:
     # With no bank file yet, the API serves examples/quest_bank.example.json.
     quest_bank: Path = REPO_ROOT / "data" / "quest" / "bank.json"
     quest_progress: Path = REPO_ROOT / "data" / "quest" / "progress.json"
+    # Where quest banks, progress and rooms are kept: "files" (data/, as above), "supabase"
+    # (the SUPABASE_DB_URL database, for hosts whose disk is wiped on restart) or "auto":
+    # supabase when the chunks are in Supabase too (vector_store=pgvector and db_url set).
+    quest_store: str = "auto"
     # Rooms (one per exam, with sub-rooms per unit) live here, materials included.
     rooms_dir: Path = REPO_ROOT / "data" / "rooms"
     # Who writes quest questions: "offline" (fill-in-the-blank from the text, free) or "claude".
@@ -95,6 +99,7 @@ class Settings:
             s.quest_progress = Path(env["SYLLABOT_QUEST_PROGRESS"])
         if "SYLLABOT_ROOMS_DIR" in env:
             s.rooms_dir = Path(env["SYLLABOT_ROOMS_DIR"])
+        s.quest_store = env.get("SYLLABOT_QUEST_STORE", s.quest_store).strip().lower()
         s.quest_writer = env.get("SYLLABOT_QUEST_WRITER", s.quest_writer)
         s.quest_check = env.get("SYLLABOT_QUEST_CHECK", s.quest_check)
         s.embedder = env.get("SYLLABOT_EMBEDDER", s.embedder)
@@ -121,6 +126,16 @@ class Settings:
             s.allow_upload = _truthy(env["SYLLABOT_ALLOW_UPLOAD"])
         s.max_upload_mb = int(env.get("SYLLABOT_MAX_UPLOAD_MB", s.max_upload_mb))
         return s
+
+    def quest_backend(self) -> str:
+        """Where quest data lives, "files" or "supabase", with "auto" resolved."""
+        if self.quest_store in ("files", "local"):
+            return "files"
+        if self.quest_store == "supabase":
+            return "supabase"
+        if self.quest_store != "auto":
+            raise ValueError(f"SYLLABOT_QUEST_STORE must be files, supabase or auto, not {self.quest_store!r}")
+        return "supabase" if self.vector_store == "pgvector" and self.db_url else "files"
 
 
 def _truthy(value: str) -> bool:
