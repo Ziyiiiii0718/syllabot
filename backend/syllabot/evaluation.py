@@ -6,6 +6,8 @@ Eval CSV columns (see eval/questions.example.csv):
   course       e.g. STATS3A03
   gold_doc     doc_id of the file that answers it (file name, lowercased, see doc_id_from_path)
   gold_pages   page numbers separated by ";" e.g. "12;13". Empty if not answerable.
+               A page in another document is written doc_id:page, e.g. "12;lecture_04:2",
+               for facts that more than one file covers.
   answer_key   short reference answer (graded against by the LLM judge, see judge.py)
   answerable   yes / no. ~20% should be "no" to test abstention.
   difficulty   verbatim / paraphrase / multi_page
@@ -32,6 +34,7 @@ class EvalItem:
     gold_doc: str
     gold_pages: list[int]
     answerable: bool
+    extra_gold: list[tuple[str, int]] = field(default_factory=list)  # pages in other documents
     course: str = ""
     answer_key: str = ""
     difficulty: str = ""
@@ -39,11 +42,26 @@ class EvalItem:
 
     @property
     def gold(self) -> set[tuple[str, int]]:
-        return {(self.gold_doc, p) for p in self.gold_pages}
+        return {(self.gold_doc, p) for p in self.gold_pages} | set(self.extra_gold)
 
 
 def _yes(value: str) -> bool:
     return value.strip().lower() in {"yes", "y", "true", "1", "是"}
+
+
+def _parse_pages(text: str) -> tuple[list[int], list[tuple[str, int]]]:
+    """"12;13;lecture_04:2" -> ([12, 13], [("lecture_04", 2)])."""
+    pages, extra = [], []
+    for token in text.replace(",", ";").split(";"):
+        token = token.strip()
+        if not token:
+            continue
+        if ":" in token:
+            doc, page = token.rsplit(":", 1)
+            extra.append((doc.strip(), int(page)))
+        else:
+            pages.append(int(token))
+    return pages, extra
 
 
 def load_eval_set(path: Path, split: str | None = None) -> list[EvalItem]:
@@ -54,12 +72,13 @@ def load_eval_set(path: Path, split: str | None = None) -> list[EvalItem]:
             raise ValueError(f"{path} is missing columns: {sorted(missing)}")
         items = []
         for row in reader:
-            pages = [int(p) for p in (row.get("gold_pages") or "").replace(",", ";").split(";") if p.strip()]
+            pages, extra = _parse_pages(row.get("gold_pages") or "")
             item = EvalItem(
                 id=row["id"].strip(),
                 question=row["question"].strip(),
                 gold_doc=(row.get("gold_doc") or "").strip(),
                 gold_pages=pages,
+                extra_gold=extra,
                 answerable=_yes(row["answerable"]),
                 course=(row.get("course") or "").strip(),
                 answer_key=(row.get("answer_key") or "").strip(),

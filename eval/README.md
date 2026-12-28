@@ -16,13 +16,16 @@ cp eval/questions.example.csv eval/questions.csv   # questions.csv is gitignored
 | question | what a student would actually ask |
 | course | e.g. STATS3A03 |
 | gold_doc | document id (file name, lowercased, see data/README.md) |
-| gold_pages | page(s) that answer it, `12` or `12;13`. Empty if not answerable |
+| gold_pages | page(s) that answer it, `12` or `12;13`. A page in another file is `doc_id:page`, e.g. `9;unit4_lec4_f26:2`. Empty if not answerable |
 | answer_key | short reference answer |
 | answerable | `yes` / `no`. Make about 20% `no` (outside the materials) |
 | difficulty | `verbatim` (same words as the notes), `paraphrase`, `multi_page` |
 | split | `dev` for tuning, `test` held out. Stage 2 never trains on `test` questions or their documents |
 
 Don't put assignment or exam questions in here (academic integrity).
+
+Slides are often built up one bullet at a time, so the same fact sits on several consecutive
+pages. List every page that has the answer as gold, or recall will count a correct page as a miss.
 
 ## 2. Run
 
@@ -33,6 +36,15 @@ python eval/eval.py --retrieval-only      # free: retrieval metrics only
 python eval/eval.py --split test          # final numbers only
 python eval/eval.py --judge claude        # also grade answers with an LLM judge (costs API calls)
 ```
+
+Compare retrieval setups on the same questions (free, no API calls):
+
+```bash
+python eval/compare.py --data data/raw/STATS3A03 --split all \
+    --setup "baseline: " --setup "bm25: retriever=bm25" --setup "hybrid: retriever=hybrid"
+```
+
+It prints every metric with its 95% CI and the paired difference against the first setup.
 
 Try it on the bundled sample first:
 
@@ -84,5 +96,7 @@ can easily be anywhere from about 0.63 to 0.93, so report the interval next to t
 - Intervals are saved in the results JSON under `result.ci`
 - A metric that is the same on every question (all hits, say) gets a zero-width interval. That
   means the sample shows no spread, not that the number is certain
-- TODO (stage 2): a paired bootstrap on the difference between two systems on the same questions,
-  which is tighter than comparing two separate intervals
+- To compare two systems, look at the **paired** difference (`eval/compare.py`,
+  `syllabot.stats.paired_bootstrap_diff`): it resamples questions once for both systems, so how
+  hard each question is cancels out. Its interval is much tighter than two separate intervals,
+  and if it excludes 0 the difference is real for questions like these

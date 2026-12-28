@@ -17,7 +17,7 @@ GitHub 仓库是公开的，网站也挂在公网上，所以课程内容要靠�
 1. **课件不进仓库。** `data/` 整个被 `.gitignore` 挡住了，Docker 镜像里也不会打包课件（`.dockerignore`）。
 2. **课件不经过公网服务器上传。** 线上后端默认关掉了 `/upload`（`SYLLABOT_ALLOW_UPLOAD=false`）。课件在你自己电脑上切块，直接写进 Supabase（第 2 步）。
 3. **整个网站有密码。** Vercel 上设 `SITE_PASSWORD`，打开网站先弹出登录框。没设密码时网站直接拒绝访问，不会"忘了设就公开"。
-4. **后端要令牌。** `/ask`、`/upload`、`/ready` 都要 `SYLLABOT_API_TOKEN`。令牌只放在 Vercel 的服务器端，浏览器里看不到（所有变量都不以 `NEXT_PUBLIC_` 开头）。
+4. **后端要令牌。** `/ask`、`/upload`、`/ready`、`/quest`、`/rooms` 都要 `SYLLABOT_API_TOKEN`。令牌只放在 Vercel 的服务器端，浏览器里看不到（所有变量都不以 `NEXT_PUBLIC_` 开头）。
 5. **Supabase 的公开接口读不到数据。** Supabase 会把表自动开放成 REST 接口，`anon` 钥匙本来就是公开的。`schema.sql` 给两张表都打开了行级安全（RLS），而且不加任何规则，所以那个接口什么都读不到。后端用的是数据库直连，不受影响。
 
 不要做的事：不要把任何钥匙写进以 `NEXT_PUBLIC_` 开头的变量；不要提交 `.env`；不要在 Supabase 里关掉 RLS 或者加"允许 anon 读取"的规则；想公开展示就换成公开教材（比如 MIT OpenCourseWare），不要用老师的课件。
@@ -100,6 +100,7 @@ GitHub 仓库是公开的，网站也挂在公网上，所以课程内容要靠�
 - **Supabase 发邮件说要暂停项目**：一周没有访问会暂停。后台点 **Resume project** 就能恢复，数据还在。
 - **上传显示 "Uploads are off"**：这是故意的，见第 0 节。用第 2 步第 6 条在电脑上入库。
 - **`check-db` 有 FAIL**：再跑一次 `python -m syllabot init-db`，然后重新检查。
+- **闯关页和房间：** 浏览器通过网站自己的 `/api/b/...` 转发到后端，同样要密码和令牌。线上关掉了上传，所以房间里不能在网页上加课件；Render 免费档的硬盘重启就清空，线上的房间和闯关进度会丢。闯关题库先在你电脑上用 `quest-generate` 生成，线上暂时只放示例题。
 - **网站显示 "SITE_PASSWORD is not set"**：Vercel 里没设密码。设好后在 **Deployments** 里点 **Redeploy**。
 
 ## 在本地先试一遍（可选）

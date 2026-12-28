@@ -1,0 +1,45 @@
+{
+ "course": "Sample notes (not from any course)",
+ "levels": [
+  {
+   "id": "L1", "title": "Least squares", "kind": "level", "source_docs": ["sample_notes"],
+   "questions": [
+    {"id": "L1-0", "type": "mc", "prompt": "In Y = b0 + b1 X + e, what is b1?",
+     "choices": ["The intercept", "The slope", "The error variance", "The residual"], "answer": 1,
+     "explanation": "The notes call b0 the intercept and b1 the slope.",
+     "sources": [{"doc_id": "sample_notes", "page": 1}]},
+    {"id": "L1-1", "type": "mc", "prompt": "What do the least squares estimates minimise?",
+     "choices": ["The sum of absolute residuals", "SSE = Σ (yᵢ − ŷᵢ)²", "R²", "The largest residual"], "answer": 1,
+     "explanation": "Least squares minimises the residual sum of squares SSE.",
+     "sources": [{"doc_id": "sample_notes", "page": 1}]},
+    {"id": "L1-2", "type": "num", "prompt": "Sxy = 12 and Sxx = 4. What is the slope estimate b1_hat?", "answer": 3, "tol": 0.001,
+     "explanation": "b1_hat = Sxy / Sxx = 12 / 4 = 3.",
+     "sources": [{"doc_id": "sample_notes", "page": 1}]}
+   ]
+  },
+  {
+   "id": "L2", "title": "Inference for the slope", "kind": "level", "source_docs": ["sample_notes"],
+   "questions": [
+    {"id": "L2-0", "type": "num", "prompt": "With n = 20 observations, how many degrees of freedom does the t test for H0: b1 = 0 have?", "answer": 18, "tol": 0,
+     "explanation": "The t statistic has n − 2 = 18 degrees of freedom under H0.",
+     "sources": [{"doc_id": "sample_notes", "page": 2}]},
+    {"id": "L2-1", "type": "mc", "prompt": "A small p-value for H0: b1 = 0 means:",
+     "choices": ["X is a useful linear predictor of Y", "The model fits perfectly", "The errors are normal"], "answer": 0,
+     "explanation": "The notes: a small p-value means X is a useful linear predictor of Y.",
+     "sources": [{"doc_id": "sample_notes", "page": 2}]}
+   ]
+  },
+  {
+   "id": "B1", "title": "Boss: checking the model", "kind": "boss", "source_docs": ["sample_notes"],
+   "questions": [
+    {"id": "B1-0", "type": "mc", "prompt": "A funnel shape in residuals vs fitted values suggests:",
+     "choices": ["Non-normal errors", "Non-constant variance", "A missing intercept", "Perfect fit"], "answer": 1,
+     "explanation": "A funnel means the spread changes with the fitted value; a log transform of Y is a common fix.",
+     "sources": [{"doc_id": "sample_notes", "page": 3}]},
+    {"id": "B1-1", "type": "num", "prompt": "SSR = 30 and SST = 40. What is R²?", "answer": 0.75, "tol": 0.001,
+     "explanation": "R² = SSR / SST = 30 / 40 = 0.75.",
+     "sources": [{"doc_id": "sample_notes", "page": 3}]}
+   ]
+  }
+ ]
+}

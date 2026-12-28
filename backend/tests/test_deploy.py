@@ -104,3 +104,27 @@ def _reload_api_after(monkeypatch):
     import syllabot.api as api
 
     importlib.reload(api)
+
+
+def test_quest_and_rooms_need_token(monkeypatch, tmp_path):
+    pytest.importorskip("fastapi")
+    import importlib
+
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv("SYLLABOT_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("SYLLABOT_API_TOKEN", "secret")
+    monkeypatch.setenv("SYLLABOT_ALLOW_UPLOAD", "false")
+    import syllabot.api as api
+
+    client = TestClient(importlib.reload(api).app)
+    for path in ("/quest/state", "/rooms"):
+        assert client.get(path).status_code == 401
+        assert client.get(path, headers={"Authorization": "Bearer secret"}).status_code == 200
+    auth = {"Authorization": "Bearer secret"}
+    room = client.post("/rooms", json={"name": "3A03 Final"}, headers=auth).json()
+    sub = client.post(f"/rooms/{room['id']}/subrooms", json={"name": "Unit 4"}, headers=auth).json()
+    sub_id = sub["subrooms"][0]["id"]
+    r = client.post(f"/rooms/{room['id']}/subrooms/{sub_id}/materials", headers=auth,
+                    files={"file": ("a.txt", b"hello", "text/plain")})
+    assert r.status_code == 403

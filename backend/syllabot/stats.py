@@ -6,8 +6,8 @@ percentile bootstrap interval: resample the questions with replacement many time
 mean each time, and take the middle 95% of those means.
 
 Read the interval as "how much this number could move with a different set of questions like
-these". Two systems whose intervals overlap a lot are not clearly different. (For comparing two
-systems on the same questions a paired bootstrap is tighter; see the stage 2 TODO in eval/README.md.)
+these". Two systems whose intervals overlap a lot are not clearly different. To compare two systems on
+the same questions, use paired_bootstrap_diff below, which is much tighter.
 """
 
 from __future__ import annotations
@@ -40,3 +40,28 @@ def bootstrap_ci(
     alpha = (1.0 - confidence) / 2.0
     lo, hi = np.quantile(means, [alpha, 1.0 - alpha])
     return float(lo), float(hi)
+
+
+def paired_bootstrap_diff(
+    a: list[float],
+    b: list[float],
+    n_resamples: int = DEFAULT_RESAMPLES,
+    confidence: float = DEFAULT_CONFIDENCE,
+    seed: int | None = 0,
+) -> tuple[float, float, float] | None:
+    """Mean of (b - a) over the same questions, with a paired percentile bootstrap interval.
+
+    a and b are per-question scores of two systems on the same questions, in the same order.
+    Resampling questions (not each system separately) cancels out how hard each question is,
+    so the interval is much tighter than comparing two separate intervals. If it excludes 0,
+    system b is better (or worse) on questions like these.
+
+    Returns (diff, low, high), or None when there is nothing to compare.
+    """
+    if len(a) != len(b):
+        raise ValueError(f"paired samples need the same length, got {len(a)} and {len(b)}")
+    if not a or n_resamples <= 0:
+        return None
+    d = np.asarray(b, dtype=float) - np.asarray(a, dtype=float)
+    lo, hi = bootstrap_ci(list(d), n_resamples=n_resamples, confidence=confidence, seed=seed)
+    return float(d.mean()), lo, hi

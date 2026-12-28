@@ -4,7 +4,7 @@ Run:  uvicorn syllabot.api:app --reload --port 8000   (from the backend/ folder)
 Docs: http://localhost:8000/docs
 
 Deployed (see docs/DEPLOY_zh.md), three settings matter:
-  SYLLABOT_API_TOKEN     /ask and /upload need "Authorization: Bearer <token>".
+  SYLLABOT_API_TOKEN     /ask, /upload, /quest and /rooms need "Authorization: Bearer <token>".
   SYLLABOT_CORS_ORIGINS  browser origins allowed to call the API directly.
   SYLLABOT_ALLOW_UPLOAD  false on a public host; ingest from your laptop instead.
 """
@@ -27,6 +27,8 @@ from syllabot.embeddings import get_embedder
 from syllabot.generation import get_generator
 from syllabot.ingest.loaders import SUPPORTED_SUFFIXES
 from syllabot.pipeline import QAEngine, ingest_paths
+from syllabot.quest.api import QuestService, make_router
+from syllabot.rooms import RoomError, RoomStore
 from syllabot.store import open_store
 
 log = logging.getLogger("syllabot.api")
@@ -36,14 +38,131 @@ app = FastAPI(title="Syllabot", version=__version__)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
-    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
 if not settings.api_token:
-    log.warning("SYLLABOT_API_TOKEN is not set: /ask and /upload are open. Fine on localhost only.")
+    log.warning("SYLLABOT_API_TOKEN is not set: /ask, /upload, /quest and /rooms are open. Fine on localhost only.")
+
+def require_token(authorization: str = Header(default="")) -> None:
+    """Bearer-token check. Does nothing when no token is configured (local development)."""
+    if not settings.api_token:
+        return
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip(), settings.api_token):
+        raise HTTPException(status_code=401, detail="missing or wrong API token")
+
+
+Auth = [Depends(require_token)]
 
 _engine: QAEngine | None = None
+_quest: QuestService | None = None
+
+
+def get_quest() -> QuestService:
+    global _quest
+    if _quest is None:
+        _quest = QuestService.from_settings(settings)
+    return _quest
+
+
+app.include_router(make_router(get_quest), dependencies=Auth)
+
+# ---- rooms: one per exam, sub-rooms per unit, each room has its own quest -------------------
+rooms = RoomStore(settings.rooms_dir)
+_room_quests: dict[str, QuestService] = {}
+
+
+def get_room_quest(room_id: str) -> QuestService:
+    """FastAPI fills room_id from /rooms/{room_id}/quest. Cached so each room keeps one lock."""
+    if room_id not in _room_quests:
+        try:
+            bank = rooms.bank(room_id)
+        except RoomError as e:
+            raise HTTPException(status_code=404, detail=str(e)) from None
+        _room_quests[room_id] = QuestService(bank, rooms.progress_path(room_id))
+    return _room_quests[room_id]
+
+
+app.include_router(make_router(get_room_quest, prefix="/rooms/{room_id}/quest"), dependencies=Auth)
+
+
+class NameIn(BaseModel):
+    name: str
+
+
+class GenerateIn(BaseModel):
+    per_level: int = 8
+
+
+def _room_call(fn):
+    try:
+        return fn()
+    except RoomError as e:
+        status = 404 if str(e).startswith(("unknown", "bad")) else 400
+        raise HTTPException(status_code=status, detail=str(e)) from None
+
+
+@app.get("/rooms", dependencies=Auth)
+def list_rooms() -> list[dict]:
+    return [rooms.summary(r.id) for r in rooms.list_rooms()]
+
+
+@app.post("/rooms", dependencies=Auth)
+def create_room(body: NameIn) -> dict:
+    return _room_call(lambda: rooms.summary(rooms.create_room(body.name).id))
+
+
+@app.get("/rooms/{room_id}", dependencies=Auth)
+def get_room(room_id: str) -> dict:
+    return _room_call(lambda: rooms.summary(room_id))
+
+
+@app.post("/rooms/{room_id}/subrooms", dependencies=Auth)
+def create_subroom(room_id: str, body: NameIn) -> dict:
+    return _room_call(lambda: (rooms.create_subroom(room_id, body.name), rooms.summary(room_id))[1])
+
+
+@app.post("/rooms/{room_id}/subrooms/{sub_id}/materials", dependencies=Auth)
+async def add_material(room_id: str, sub_id: str, file: UploadFile = File(...)) -> dict:
+    if not settings.allow_upload:
+        raise HTTPException(status_code=403, detail="Uploads are off on this server.")
+    data = await file.read()
+    name = _room_call(lambda: rooms.add_material(room_id, sub_id, file.filename or "upload", data))
+    return {"file": name, "room": rooms.summary(room_id)}
+
+
+@app.delete("/rooms/{room_id}/subrooms/{sub_id}/materials/{filename}", dependencies=Auth)
+def remove_material(room_id: str, sub_id: str, filename: str) -> dict:
+    return _room_call(lambda: (rooms.remove_material(room_id, sub_id, filename), rooms.summary(room_id))[1])
+
+
+@app.post("/rooms/{room_id}/subrooms/{sub_id}/generate", dependencies=Auth)
+def generate_quest(room_id: str, sub_id: str, body: GenerateIn) -> dict:
+    """Writes the sub-room's quest. With SYLLABOT_QUEST_WRITER=claude this calls the API (costs usage)."""
+    from syllabot.quest.generate import get_writer
+    from syllabot.quest.verify import get_checker
+
+    per_level = max(1, min(body.per_level, 20))
+    writer = get_writer(settings.quest_writer, settings.llm_model)
+    checker = get_checker(settings.quest_check, settings.judge_model)
+    gen = _room_call(lambda: rooms.generate(room_id, sub_id, writer, per_level, settings.chunk_size,
+                                            settings.chunk_overlap, checker))
+    _room_quests.pop(room_id, None)  # the room's bank changed
+    return {
+        "writer": settings.quest_writer,
+        "files": gen.files,
+        "pages": gen.pages,
+        "pages_needing_ocr": len(gen.ocr_pages),
+        "levels": gen.report.levels,
+        "questions": gen.report.questions,
+        "dropped": gen.report.dropped,
+        "check": settings.quest_check,
+        "rejected": [{"prompt": p, "reason": r} for p, r in gen.report.rejected],
+        "skipped_docs": gen.report.skipped_docs,
+        "room": rooms.summary(room_id),
+    }
 
 
 def get_engine() -> QAEngine:
@@ -54,15 +173,6 @@ def get_engine() -> QAEngine:
         store = open_store(settings, embedder.name)
         _engine = QAEngine(store, embedder, get_generator(settings.generator, settings.llm_model), settings)
     return _engine
-
-
-def require_token(authorization: str = Header(default="")) -> None:
-    """Bearer-token check. Does nothing when no token is configured (local development)."""
-    if not settings.api_token:
-        return
-    scheme, _, token = authorization.partition(" ")
-    if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip(), settings.api_token):
-        raise HTTPException(status_code=401, detail="missing or wrong API token")
 
 
 class AskRequest(BaseModel):
