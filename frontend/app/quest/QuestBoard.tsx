@@ -7,7 +7,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./quest.css";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Goes through the site's own proxy (app/api/b), which adds the API token on the server.
+const API = "/api/b";
 
 type PublicQuestion = { id: string; type: "mc" | "num"; prompt: string; choices?: string[] };
 type LevelInfo = {
@@ -76,7 +77,7 @@ export default function QuestBoard({ base, groupNames = {}, emptyHint }: {
   const [chest, setChest] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    call<State>(`${base}/state`).then(setState).catch((e) => setError(`${e}. Is the backend running on ${API}?`));
+    call<State>(`${base}/state`).then(setState).catch((e) => setError(`${e}. Is the backend running? (On the free host it may be waking up: try again in a minute.)`));
   }, [base]);
   useEffect(load, [load]);
 

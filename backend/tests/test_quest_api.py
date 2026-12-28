@@ -34,7 +34,7 @@ def test_quest_flow(client):
     assert client.post(f"/quest/goals/{g['id']}/open").status_code == 400
     client.post("/quest/answer", json={"question_id": "L1-2", "response": "3", "review": True})
     r = client.post(f"/quest/goals/{g['id']}/open").json()
-    assert r["reward"] == "奶茶" and r["progress"]["wrong_book"] == []
+    assert r["reward"] == "奶茶" and r["progress"]["wrong_book"] == ["L1-2"]  # stays until its 1-day review is due
 
     assert client.post("/quest/study", json={"seconds": 120}).json()["progress"]["study_minutes"] == 2
     assert client.post("/quest/settings", json={"unlock_all": True}).json()["progress"]["unlock_all"]

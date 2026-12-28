@@ -1,4 +1,4 @@
-"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"`, `init-db` and `quest-generate`."""
+"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"`, `init-db`, `check-db` and `quest-generate`."""
 
 from __future__ import annotations
 
@@ -50,7 +50,24 @@ def cmd_init_db(args, settings: Settings) -> int:
         print("Set SUPABASE_DB_URL in .env first (see .env.example).")
         return 1
     init_db(settings.db_url)
-    print("Database ready: vector extension, documents and chunks tables.")
+    print("Database ready: vector extension, documents and chunks tables, row level security on.")
+    return 0
+
+
+def cmd_check_db(args, settings: Settings) -> int:
+    from syllabot.store.pgvector import check_db
+
+    if not settings.db_url:
+        print("Set SUPABASE_DB_URL in .env first (see .env.example).")
+        return 1
+    results = check_db(settings.db_url)
+    for name, ok in results:
+        print(f"  [{'ok' if ok else 'FAIL'}] {name}")
+    failed = [name for name, ok in results if not ok]
+    if failed:
+        print("Some checks failed. Run `python -m syllabot init-db`, then check again.")
+        return 1
+    print("All checks passed.")
     return 0
 
 
@@ -98,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     p_ask.add_argument("-v", "--verbose", action="store_true", help="show retrieved chunks and scores")
 
     sub.add_parser("init-db", help="create the pgvector tables in SUPABASE_DB_URL (safe to re-run)")
+    sub.add_parser("check-db", help="check SUPABASE_DB_URL: extension, tables, row level security (read-only)")
 
     p_quest = sub.add_parser("quest-generate", help="write quest questions from the local index (offline, or with Claude: costs API usage)")
     p_quest.add_argument("--per-level", type=int, default=8, help="questions to ask for per document (default 8)")
@@ -108,7 +126,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     settings = Settings.from_env()
-    return {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db, "quest-generate": cmd_quest_generate}[args.command](args, settings)
+    commands = {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db, "check-db": cmd_check_db, "quest-generate": cmd_quest_generate}
+    return commands[args.command](args, settings)
 
 
 if __name__ == "__main__":

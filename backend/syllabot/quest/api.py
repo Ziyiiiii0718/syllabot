@@ -16,6 +16,8 @@ from pathlib import Path
 from threading import Lock
 from typing import Callable, Literal
 
+from pydantic import BaseModel, Field
+
 from syllabot.config import REPO_ROOT, Settings
 from syllabot.quest.bank import QuestionBank, check_answer, load_bank
 from syllabot.quest.progress import Progress, load_progress
@@ -199,32 +201,33 @@ class QuestService:
         return self._update(fn)
 
 
+# Request bodies. Kept at module level: with `from __future__ import annotations`, FastAPI
+# can only resolve body types it can find in the module, otherwise it reads them as query params.
+class AnswerIn(BaseModel):
+    question_id: str
+    response: int | float | str
+    review: bool = False
+
+class FinishIn(BaseModel):
+    level_id: str
+    hearts_left: int = Field(ge=0, le=3)
+
+class GoalIn(BaseModel):
+    kind: Literal["correct", "minutes"]
+    target: int = Field(gt=0, le=100000)
+    reward: str = Field(min_length=1, max_length=60)
+
+class StudyIn(BaseModel):
+    seconds: int = Field(ge=0, le=3600)
+
+class SettingsIn(BaseModel):
+    unlock_all: bool
+
+
 def make_router(get_service: Callable, prefix: str = "/quest"):
     """get_service is a FastAPI dependency returning the QuestService (it may take path params,
     e.g. room_id, which FastAPI fills from the prefix)."""
     from fastapi import APIRouter, Depends, HTTPException
-    from pydantic import BaseModel, Field
-
-    class AnswerIn(BaseModel):
-        question_id: str
-        response: int | float | str
-        review: bool = False
-
-    class FinishIn(BaseModel):
-        level_id: str
-        hearts_left: int = Field(ge=0, le=3)
-
-    class GoalIn(BaseModel):
-        kind: Literal["correct", "minutes"]
-        target: int = Field(gt=0, le=100000)
-        reward: str = Field(min_length=1, max_length=60)
-
-    class StudyIn(BaseModel):
-        seconds: int = Field(ge=0, le=3600)
-
-    class SettingsIn(BaseModel):
-        unlock_all: bool
-
     def call(fn):
         try:
             return fn()

@@ -8,7 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import QuestBoard from "../../quest/QuestBoard";
 import "../../quest/quest.css";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Goes through the site's own proxy (app/api/b), which adds the API token on the server.
+const API = "/api/b";
 
 type SubSummary = { id: string; name: string; materials: string[]; levels: number; questions: number };
 type RoomSummary = { id: string; name: string; subrooms: SubSummary[] };

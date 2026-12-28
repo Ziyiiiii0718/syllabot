@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import "../quest/quest.css";
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Goes through the site's own proxy (app/api/b), which adds the API token on the server.
+const API = "/api/b";
 
 type SubSummary = { id: string; name: string; materials: string[]; levels: number; questions: number };
 type RoomSummary = { id: string; name: string; created: string; subrooms: SubSummary[] };
@@ -17,7 +18,7 @@ export default function RoomsPage() {
 
   const load = () =>
     fetch(`${API}/rooms`).then((r) => r.json()).then(setRooms)
-      .catch(() => setStatus(`Couldn't reach the backend on ${API}.`));
+      .catch(() => setStatus("Couldn't reach the backend. If it was asleep, try again in a minute."));
   useEffect(() => { load(); }, []);
 
   const create = async (e: React.FormEvent) => {

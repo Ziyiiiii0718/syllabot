@@ -2,17 +2,26 @@
 
 Run:  uvicorn syllabot.api:app --reload --port 8000   (from the backend/ folder)
 Docs: http://localhost:8000/docs
+
+Deployed (see docs/DEPLOY_zh.md), three settings matter:
+  SYLLABOT_API_TOKEN     /ask, /upload, /quest and /rooms need "Authorization: Bearer <token>".
+  SYLLABOT_CORS_ORIGINS  browser origins allowed to call the API directly.
+  SYLLABOT_ALLOW_UPLOAD  false on a public host; ingest from your laptop instead.
 """
 
 from __future__ import annotations
 
+import hmac
+import logging
 import tempfile
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from syllabot import __version__
 from syllabot.config import Settings
 from syllabot.embeddings import get_embedder
 from syllabot.generation import get_generator
@@ -22,14 +31,30 @@ from syllabot.quest.api import QuestService, make_router
 from syllabot.rooms import RoomError, RoomStore
 from syllabot.store import open_store
 
+log = logging.getLogger("syllabot.api")
+
 settings = Settings.from_env()
-app = FastAPI(title="Syllabot", version="0.1.0")
+app = FastAPI(title="Syllabot", version=__version__)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=list(settings.cors_origins),
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+if not settings.api_token:
+    log.warning("SYLLABOT_API_TOKEN is not set: /ask, /upload, /quest and /rooms are open. Fine on localhost only.")
+
+def require_token(authorization: str = Header(default="")) -> None:
+    """Bearer-token check. Does nothing when no token is configured (local development)."""
+    if not settings.api_token:
+        return
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip(), settings.api_token):
+        raise HTTPException(status_code=401, detail="missing or wrong API token")
+
+
+Auth = [Depends(require_token)]
 
 _engine: QAEngine | None = None
 _quest: QuestService | None = None
@@ -42,7 +67,7 @@ def get_quest() -> QuestService:
     return _quest
 
 
-app.include_router(make_router(get_quest))
+app.include_router(make_router(get_quest), dependencies=Auth)
 
 # ---- rooms: one per exam, sub-rooms per unit, each room has its own quest -------------------
 rooms = RoomStore(settings.rooms_dir)
@@ -60,7 +85,7 @@ def get_room_quest(room_id: str) -> QuestService:
     return _room_quests[room_id]
 
 
-app.include_router(make_router(get_room_quest, prefix="/rooms/{room_id}/quest"))
+app.include_router(make_router(get_room_quest, prefix="/rooms/{room_id}/quest"), dependencies=Auth)
 
 
 class NameIn(BaseModel):
@@ -79,39 +104,41 @@ def _room_call(fn):
         raise HTTPException(status_code=status, detail=str(e)) from None
 
 
-@app.get("/rooms")
+@app.get("/rooms", dependencies=Auth)
 def list_rooms() -> list[dict]:
     return [rooms.summary(r.id) for r in rooms.list_rooms()]
 
 
-@app.post("/rooms")
+@app.post("/rooms", dependencies=Auth)
 def create_room(body: NameIn) -> dict:
     return _room_call(lambda: rooms.summary(rooms.create_room(body.name).id))
 
 
-@app.get("/rooms/{room_id}")
+@app.get("/rooms/{room_id}", dependencies=Auth)
 def get_room(room_id: str) -> dict:
     return _room_call(lambda: rooms.summary(room_id))
 
 
-@app.post("/rooms/{room_id}/subrooms")
+@app.post("/rooms/{room_id}/subrooms", dependencies=Auth)
 def create_subroom(room_id: str, body: NameIn) -> dict:
     return _room_call(lambda: (rooms.create_subroom(room_id, body.name), rooms.summary(room_id))[1])
 
 
-@app.post("/rooms/{room_id}/subrooms/{sub_id}/materials")
+@app.post("/rooms/{room_id}/subrooms/{sub_id}/materials", dependencies=Auth)
 async def add_material(room_id: str, sub_id: str, file: UploadFile = File(...)) -> dict:
+    if not settings.allow_upload:
+        raise HTTPException(status_code=403, detail="Uploads are off on this server.")
     data = await file.read()
     name = _room_call(lambda: rooms.add_material(room_id, sub_id, file.filename or "upload", data))
     return {"file": name, "room": rooms.summary(room_id)}
 
 
-@app.delete("/rooms/{room_id}/subrooms/{sub_id}/materials/{filename}")
+@app.delete("/rooms/{room_id}/subrooms/{sub_id}/materials/{filename}", dependencies=Auth)
 def remove_material(room_id: str, sub_id: str, filename: str) -> dict:
     return _room_call(lambda: (rooms.remove_material(room_id, sub_id, filename), rooms.summary(room_id))[1])
 
 
-@app.post("/rooms/{room_id}/subrooms/{sub_id}/generate")
+@app.post("/rooms/{room_id}/subrooms/{sub_id}/generate", dependencies=Auth)
 def generate_quest(room_id: str, sub_id: str, body: GenerateIn) -> dict:
     """Writes the sub-room's quest. With SYLLABOT_QUEST_WRITER=claude this calls the API (costs usage)."""
     from syllabot.quest.generate import get_writer
@@ -173,14 +200,33 @@ class AskResponse(BaseModel):
 
 @app.get("/health")
 def health() -> dict:
-    engine = get_engine()
-    return {"status": "ok", "chunks": len(engine.store), "embedder": engine.embedder.name}
+    """Liveness for the host's health check. Cheap, public, and says nothing about the content."""
+    return {
+        "status": "ok",
+        "version": __version__,
+        "vector_store": settings.vector_store,
+        "auth": bool(settings.api_token),
+        "upload": settings.allow_upload,
+    }
 
 
-@app.post("/ask", response_model=AskResponse)
+@app.get("/ready", dependencies=[Depends(require_token)])
+def ready():
+    """Readiness: opens the store (and the database, for pgvector) and counts chunks."""
+    try:
+        engine = get_engine()
+        return {"status": "ok", "chunks": len(engine.store), "embedder": engine.embedder.name}
+    except Exception as exc:  # report, don't crash: the host shows this in its logs
+        log.exception("store not ready")
+        return JSONResponse(status_code=503, content={"status": "error", "detail": type(exc).__name__})
+
+
+@app.post("/ask", response_model=AskResponse, dependencies=[Depends(require_token)])
 def ask(req: AskRequest) -> AskResponse:
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="question is empty")
+    if len(req.question) > 2000:
+        raise HTTPException(status_code=400, detail="question is too long (2000 characters max)")
     ans = get_engine().ask(req.question)
     return AskResponse(
         answer=ans.text,
@@ -193,15 +239,24 @@ def ask(req: AskRequest) -> AskResponse:
     )
 
 
-@app.post("/upload")
+@app.post("/upload", dependencies=[Depends(require_token)])
 async def upload(file: UploadFile = File(...)) -> dict:
+    if not settings.allow_upload:
+        raise HTTPException(
+            status_code=403,
+            detail="Uploads are off on this server. Ingest from your computer: python -m syllabot ingest",
+        )
     name = Path(file.filename or "upload").name
     if Path(name).suffix.lower() not in SUPPORTED_SUFFIXES:
         raise HTTPException(status_code=400, detail=f"Unsupported file type. Use one of {sorted(SUPPORTED_SUFFIXES)}")
+    limit = settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
+    if len(data) > limit:
+        raise HTTPException(status_code=413, detail=f"File is larger than {settings.max_upload_mb} MB")
     engine = get_engine()
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / name
-        path.write_bytes(await file.read())
+        path.write_bytes(data)
         report = ingest_paths([path], engine.store, engine.embedder, settings)
     engine.store.save(settings.index_dir)
     return {"file": name, "pages": report.pages, "chunks": report.chunks, "pages_needing_ocr": len(report.ocr_pages)}

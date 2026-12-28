@@ -24,6 +24,7 @@ from syllabot.config import REPO_ROOT
 from syllabot.types import Chunk, RetrievedChunk
 
 SCHEMA_PATH = REPO_ROOT / "supabase" / "schema.sql"
+CHECK_PATH = REPO_ROOT / "supabase" / "check.sql"
 
 
 def to_vector_literal(vector: np.ndarray) -> str:
@@ -43,6 +44,13 @@ def init_db(db_url: str, schema_path: Path = SCHEMA_PATH) -> None:
     """Create the extension, tables and indexes (idempotent)."""
     with connect(db_url) as conn:
         conn.execute(schema_path.read_text(encoding="utf-8"))
+
+
+def check_db(db_url: str, check_path: Path = CHECK_PATH) -> list[tuple[str, bool]]:
+    """Run supabase/check.sql (read-only). Returns (check name, passed) rows."""
+    with connect(db_url) as conn:
+        rows = conn.execute(check_path.read_text(encoding="utf-8")).fetchall()
+    return [(str(name), bool(ok)) for name, ok in rows]
 
 
 class PgVectorStore:
