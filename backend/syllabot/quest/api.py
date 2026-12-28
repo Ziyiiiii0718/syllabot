@@ -84,6 +84,12 @@ class QuestService:
     @classmethod
     def from_settings(cls, settings: Settings) -> "QuestService":
         path = settings.quest_bank if settings.quest_bank.exists() else EXAMPLE_BANK
+        if not path.exists():
+            raise QuestError(
+                404,
+                f"No question bank on this server ({settings.quest_bank.name} or the example bank). "
+                "Make one with `python -m syllabot quest-generate`, or use a room.",
+            )
         return cls(load_bank(path), settings.quest_progress, example=path == EXAMPLE_BANK)
 
     def _update(self, fn: Callable[[Progress], dict]) -> dict:

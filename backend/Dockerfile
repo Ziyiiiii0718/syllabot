@@ -30,6 +30,8 @@ RUN pip install -r backend/requirements-pg.txt \
 # folder, so the package runs from /app/backend via PYTHONPATH.
 COPY backend/syllabot backend/syllabot
 COPY supabase supabase
+# The quest page falls back to examples/quest_bank.example.json when no bank has been made.
+COPY examples examples
 ENV PYTHONPATH=/app/backend
 
 # Run as an unprivileged user. HOME is writable so model caches have somewhere to go.

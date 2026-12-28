@@ -68,3 +68,28 @@ def test_rooms_flow(client):
     # the room's progress is separate from the single quest's
     assert client.get("/quest/state").json()["progress"]["wrong_book"] == []
     assert client.delete("/rooms/3a03-final/subrooms/unit-4/materials/notes.txt").status_code == 200
+
+
+def test_missing_bank_is_a_clear_404_not_a_500(tmp_path, monkeypatch):
+    """A server with neither a bank nor the example bank (e.g. examples/ left out of an image)."""
+    import syllabot.quest.api as quest_api
+
+    monkeypatch.setenv("SYLLABOT_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(quest_api, "EXAMPLE_BANK", tmp_path / "missing.json")
+    import syllabot.api as api
+
+    api = importlib.reload(api)
+    client = TestClient(api.app, raise_server_exceptions=False)
+    r = client.get("/quest/state")
+    assert r.status_code == 404 and "question bank" in r.json()["detail"]
+    assert client.get("/rooms").status_code == 200  # rooms don't need the global bank
+
+
+def test_example_bank_is_in_the_docker_image():
+    """The Dockerfile must copy examples/ so the quest page's fallback bank exists."""
+    from conftest import REPO_ROOT
+
+    dockerfile = (REPO_ROOT / "backend" / "Dockerfile").read_text()
+    assert "COPY examples examples" in dockerfile
+    ignored = (REPO_ROOT / ".dockerignore").read_text().split()
+    assert "examples/" not in ignored and "examples" not in ignored

@@ -27,7 +27,7 @@ from syllabot.embeddings import get_embedder
 from syllabot.generation import get_generator
 from syllabot.ingest.loaders import SUPPORTED_SUFFIXES
 from syllabot.pipeline import QAEngine, ingest_paths
-from syllabot.quest.api import QuestService, make_router
+from syllabot.quest.api import QuestError, QuestService, make_router
 from syllabot.rooms import RoomError, RoomStore
 from syllabot.store import open_store
 
@@ -63,7 +63,10 @@ _quest: QuestService | None = None
 def get_quest() -> QuestService:
     global _quest
     if _quest is None:
-        _quest = QuestService.from_settings(settings)
+        try:
+            _quest = QuestService.from_settings(settings)
+        except QuestError as e:  # e.g. no bank in the image: a clear 404, not a 500
+            raise HTTPException(e.status, e.detail) from None
     return _quest
 
 
