@@ -1,4 +1,5 @@
-"""Progress and reward rules for quest mode, kept in one JSON file (data/quest/progress.json).
+"""Progress and reward rules for quest mode, kept as one JSON document: data/quest/progress.json
+(FileProgress) or a row in Supabase (quest.pgstore.PgProgress).
 
 The rules (same as the standalone quest page):
 - correct answer: +10 coins, +5 more the first time that question is ever answered correctly
@@ -264,6 +265,23 @@ class Progress:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(self.to_dict(), f, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
+
+
+class FileProgress:
+    """Progress kept in one JSON file. QuestService talks to this or to quest.pgstore.PgProgress."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+
+    def load(self) -> Progress:
+        return load_progress(self.path)
+
+    def update(self, fn) -> tuple[Progress, dict]:
+        """Load, let fn change it (fn returns what the caller wants back), save. The caller locks."""
+        p = load_progress(self.path)
+        out = fn(p)
+        p.save(self.path)
+        return p, out
 
 
 def load_progress(path: Path) -> Progress:

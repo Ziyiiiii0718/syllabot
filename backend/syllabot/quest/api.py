@@ -2,7 +2,8 @@
 
 QuestService does the work (pure Python, tested without FastAPI). make_router() wraps it in
 FastAPI routes; it is mounted twice by syllabot.api:
-  /quest/...                      the single quest from data/quest/bank.json (or the example bank)
+  /quest/...                      the single quest: the bank uploaded to Supabase or
+                                  data/quest/bank.json (see Settings.quest_store), else the example bank
   /rooms/{room_id}/quest/...      a room's quest, built from its sub-rooms
 
 The server keeps the answers: state() sends questions without answers, and answer() checks a
@@ -14,13 +15,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from threading import Lock
-from typing import Callable, Literal
+from typing import Callable, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
 from syllabot.config import REPO_ROOT, Settings
 from syllabot.quest.bank import QuestionBank, check_answer, load_bank
-from syllabot.quest.progress import Progress, load_progress
+from syllabot.quest.progress import FileProgress, Progress
 
 EXAMPLE_BANK = REPO_ROOT / "examples" / "quest_bank.example.json"
 
@@ -32,6 +33,32 @@ class QuestError(Exception):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+
+
+class ProgressStore(Protocol):
+    def load(self) -> Progress: ...
+    def update(self, fn: Callable[[Progress], dict]) -> tuple[Progress, dict]: ...
+
+
+def _example_bank(settings: Settings) -> QuestionBank:
+    if not EXAMPLE_BANK.exists():
+        where = "in Supabase" if settings.quest_backend() == "supabase" else f"at {settings.quest_bank.name}"
+        raise QuestError(
+            404,
+            f"No question bank {where} (and no example bank on this server). "
+            "Upload one with `python -m syllabot quest-upload`, make one with `quest-generate`, or use a room.",
+        )
+    return load_bank(EXAMPLE_BANK)
+
+
+def bank_version(settings: Settings, db=None) -> str:
+    """Changes when the /quest bank changes, so the API can reload it without a restart."""
+    if settings.quest_backend() == "supabase":
+        from syllabot.quest.pgstore import MAIN, QuestDB
+
+        return "db:" + (db or QuestDB(settings.db_url)).bank_version(MAIN)
+    path = settings.quest_bank
+    return f"file:{path.stat().st_mtime_ns}" if path.exists() else "example"
 
 
 def summary(p: Progress, bank: QuestionBank | None = None) -> dict:
@@ -73,35 +100,40 @@ def weak_topics(p: Progress, bank: QuestionBank) -> list[dict]:
 
 
 class QuestService:
-    """A bank plus a progress file, with a lock so two requests can't interleave a read-modify-write."""
+    """A bank plus its progress (a JSON file or a row in Supabase), with a lock so two requests
+    in this process can't interleave a read-modify-write."""
 
-    def __init__(self, bank: QuestionBank, progress_path: Path, example: bool = False):
+    def __init__(self, bank: QuestionBank, progress: "ProgressStore | Path | str", example: bool = False):
         self.bank = bank
         self.example = example
-        self.progress_path = Path(progress_path)
+        self.progress = FileProgress(progress) if isinstance(progress, (str, Path)) else progress
         self.lock = Lock()
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "QuestService":
-        path = settings.quest_bank if settings.quest_bank.exists() else EXAMPLE_BANK
-        if not path.exists():
-            raise QuestError(
-                404,
-                f"No question bank on this server ({settings.quest_bank.name} or the example bank). "
-                "Make one with `python -m syllabot quest-generate`, or use a room.",
-            )
-        return cls(load_bank(path), settings.quest_progress, example=path == EXAMPLE_BANK)
+    def from_settings(cls, settings: Settings, db=None) -> "QuestService":
+        """The /quest page's bank: the uploaded one (Supabase) or data/quest/bank.json (files);
+        the example bank if there is none yet."""
+        if settings.quest_backend() == "supabase":
+            from syllabot.quest.pgstore import MAIN, PgProgress, QuestDB
+
+            db = db or QuestDB(settings.db_url)
+            data = db.get_bank(MAIN)
+            progress = PgProgress(db, MAIN)
+            if data is not None:
+                return cls(QuestionBank.from_dict(data), progress)
+            return cls(_example_bank(settings), progress, example=True)
+        if settings.quest_bank.exists():
+            return cls(load_bank(settings.quest_bank), settings.quest_progress)
+        return cls(_example_bank(settings), settings.quest_progress, example=True)
 
     def _update(self, fn: Callable[[Progress], dict]) -> dict:
         with self.lock:
-            p = load_progress(self.progress_path)
-            out = fn(p)
-            p.save(self.progress_path)
+            p, out = self.progress.update(fn)
         out["progress"] = summary(p, self.bank)
         return out
 
     def state(self) -> dict:
-        p = load_progress(self.progress_path)
+        p = self.progress.load()
         groups: dict[str, list[str]] = {}
         for lv in self.bank.levels:
             groups.setdefault(lv.group, []).append(lv.id)

@@ -350,7 +350,7 @@ function Play({ base, run, setRun, onProgress, onClose, say, coins }: {
               <div className={`fb ${fb.correct ? "ok" : "no"}`}>
                 <b>{fb.correct ? `Correct! +${fb.coins_gained} coins` : run.review ? "Not yet" : "Wrong: you lose a heart"}</b>
                 {!fb.correct && <p>Answer: {q.type === "mc" ? fb.choices[fb.answer] : fb.answer}</p>}
-                <p>{fb.explanation}</p>
+                <p style={{ whiteSpace: "pre-line" }}>{fb.explanation}</p>
                 {fb.sources.length > 0 && <p className="muted">Source: {fb.sources.map((s) => `${s.doc_id} p.${s.page}`).join(", ")}</p>}
                 <button className="btn pink" type="button" onClick={next}>{over ? "See results" : "Next"}</button>
               </div>

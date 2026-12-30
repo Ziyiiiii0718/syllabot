@@ -14,6 +14,7 @@ services:
     autoDeployTrigger: commit   # redeploys when main changes
     envVars:
       # The disk on Render is wiped on every restart, so the index must live in Supabase.
+      # With pgvector, quest banks, progress and rooms go there too (SYLLABOT_QUEST_STORE=auto).
       - key: SYLLABOT_VECTOR_STORE
         value: pgvector
       - key: SUPABASE_DB_URL      # Supabase -> Connect -> Session pooler string

@@ -1,4 +1,5 @@
-"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"`, `init-db`, `check-db` and `quest-generate`."""
+"""Command line: `python -m syllabot ingest <folder>`, `ask "<question>"`, `init-db`, `check-db`,
+`quest-generate` and `quest-upload`."""
 
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ def cmd_init_db(args, settings: Settings) -> int:
         print("Set SUPABASE_DB_URL in .env first (see .env.example).")
         return 1
     init_db(settings.db_url)
-    print("Database ready: vector extension, documents and chunks tables, row level security on.")
+    print("Database ready: vector extension, documents, chunks and quest tables, row level security on.")
     return 0
 
 
@@ -103,6 +104,60 @@ def cmd_quest_generate(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_quest_upload(args, settings: Settings) -> int:
+    from syllabot.quest.bank import BankError
+    from syllabot.quest.convert import load_bank_file
+
+    source = Path(args.file).expanduser()
+    if not source.exists():
+        print(f"File not found: {source}")
+        return 1
+    try:
+        bank = load_bank_file(source, course=args.course)
+    except BankError as e:
+        print(f"Can't read {source.name}: {e}")
+        return 1
+    n_questions = sum(len(lv.questions) for lv in bank.levels)
+    print(f"Read {n_questions} questions in {len(bank.levels)} levels ({bank.course or 'no course name'}).")
+    if args.out:
+        bank.save(Path(args.out).expanduser())
+        print(f"Saved the converted bank -> {args.out}")
+    if args.dry_run:
+        print("Dry run: nothing uploaded.")
+        return 0
+    if bool(args.room) != bool(args.subroom):
+        print("Give both --room and --subroom, or neither (neither = the /quest page).")
+        return 1
+    if not settings.db_url:
+        print("Set SUPABASE_DB_URL in .env first (see .env.example).")
+        return 1
+
+    from syllabot.quest.pgstore import MAIN, QuestDB, QuestStoreError
+    from syllabot.rooms import PgRoomStore, RoomError
+
+    db = QuestDB(settings.db_url)
+    try:
+        if not db.tables_ready():
+            print("The quest tables aren't in Supabase yet. Run `python -m syllabot init-db` first (safe to re-run).")
+            return 1
+        if not args.room:
+            db.put_bank(MAIN, bank.to_dict())
+            print("Uploaded to Supabase as the /quest bank. Open the quest page and refresh.")
+            return 0
+        rooms = PgRoomStore(db)
+        room = rooms.find_room(args.room) or rooms.create_room(args.room)
+        sub = next((s for s in room.subrooms if s.id == args.subroom or s.name.lower() == args.subroom.strip().lower()), None)
+        sub = sub or rooms.create_subroom(room.id, args.subroom)
+        rooms.save_subroom_bank(room.id, sub.id, bank)
+        print(f"Uploaded to Supabase as room '{room.name}' / sub-room '{sub.name}' (/rooms/{room.id}).")
+        return 0
+    except (QuestStoreError, RoomError) as e:
+        print(e)
+        return 1
+    finally:
+        db.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="syllabot", description="Syllabot: course Q&A assistant")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -124,9 +179,18 @@ def main(argv: list[str] | None = None) -> int:
     p_quest.add_argument("--check", choices=["heuristic", "claude", "none"], help="self-check questions against their sources (default SYLLABOT_QUEST_CHECK or heuristic; claude costs usage)")
     p_quest.add_argument("--writer", choices=["offline", "claude"], help="offline = free fill-in-the-blank; claude = real questions, costs API usage (default SYLLABOT_QUEST_WRITER or offline)")
 
+    p_up = sub.add_parser("quest-upload", help="put a question bank in Supabase for the deployed quest page (run init-db once first)")
+    p_up.add_argument("file", help="a bank .json (backend schema) or the quest page's questions.js")
+    p_up.add_argument("--room", help="put it in this room (name or id; created if missing) instead of /quest")
+    p_up.add_argument("--subroom", help="the room's sub-room (name or id; created if missing), e.g. 'Unit 4'")
+    p_up.add_argument("--course", help="course name shown on the quest page (default: from the file)")
+    p_up.add_argument("--out", help="also save the converted bank as JSON here")
+    p_up.add_argument("--dry-run", action="store_true", help="only read and check the file; upload nothing")
+
     args = parser.parse_args(argv)
     settings = Settings.from_env()
-    commands = {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db, "check-db": cmd_check_db, "quest-generate": cmd_quest_generate}
+    commands = {"ingest": cmd_ingest, "ask": cmd_ask, "init-db": cmd_init_db, "check-db": cmd_check_db,
+                "quest-generate": cmd_quest_generate, "quest-upload": cmd_quest_upload}
     return commands[args.command](args, settings)
 
 
